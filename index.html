@@ -59,9 +59,16 @@ span.t,span.m{display:block}
 .wrap{position:relative;z-index:1;zoom:var(--zoom);max-width:1180px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(110px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .card{background:color-mix(in srgb,var(--card) var(--cardPct),transparent);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 1px 0 rgba(var(--t),.04) inset}
 .hasbg .card{background:color-mix(in srgb,var(--card) var(--cardPct),transparent)}
-/* шторки (новая операция, настройки и др.) — такое же стекло, как карточки: прозрачность из настроек + размытие */
-.hasbg .sheet{background:color-mix(in srgb,var(--card) var(--cardPct),transparent);-webkit-backdrop-filter:blur(28px) saturate(1.6);backdrop-filter:blur(28px) saturate(1.6)}
-.hasbg .scrim{background:rgba(3,4,8,.28)}
+/* шторки (новая операция, настройки и др.) выглядят точь-в-точь как карточки главного экрана:
+   главный экран на время шторки прячется, под шторкой остаётся тот же фон, сама шторка — с той же прозрачностью */
+.hasbg .sheet{background:color-mix(in srgb,var(--card) var(--cardPct),transparent);-webkit-backdrop-filter:none;backdrop-filter:none}
+.hasbg .scrim{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
+.hasbg .scrim.deep{background:transparent}
+/* шторка под верхней (например, форма под календарём) прячется, чтобы не просвечивать */
+.hasbg .sheet.under{opacity:0!important;pointer-events:none}
+.hasbg .wrap{transition:opacity .25s}
+.hasbg body.lock .wrap{opacity:0}
+.hasbg body.lock .fab{opacity:0;pointer-events:none}
 .hasbg .top .ib,.hasbg .ttl{background:color-mix(in srgb,var(--card) var(--cardPct),transparent);-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4)}
 
 /* верх */
@@ -218,6 +225,7 @@ button.stat:active{transform:scale(.97)}
 .sheet.open{transform:none}
 .sheet.closing{transition:transform .28s cubic-bezier(.4,0,1,1)}
 .sheet.drag{transition:none}
+.hasbg .sheet:not(.drag):not(.closing){transition:transform .55s var(--spring),opacity .2s}
 @media(min-width:720px){
   .sheet{left:50%;right:auto;bottom:auto;top:50%;width:min(540px,calc(100vw - 32px));max-height:min(860px,calc(100dvh - 48px));border-radius:26px;border-bottom:1px solid var(--line2);transform:translate(-50%,-46%) scale(.94);opacity:0;transition:transform .5s var(--spring),opacity .25s}
   .sheet.open{transform:translate(-50%,-50%);opacity:1}
@@ -1032,7 +1040,7 @@ function showSheet(sh){
   sh._last=document.activeElement;stack.push(sh);
   sh.classList.remove('closing');sh.style.transform='';sh.inert=false;
   const z=30+stack.length*2;$('scrim').style.zIndex=z;sh.style.zIndex=z+1;
-  $('scrim').classList.add('open');document.body.classList.add('lock');
+  $('scrim').classList.add('open');$('scrim').classList.toggle('deep',stack.length>1);stack.forEach((x,i)=>x.classList.toggle('under',i<stack.length-1));document.body.classList.add('lock');
   requestAnimationFrame(()=>sh.classList.add('open'));
 }
 function hideSheet(sh){
@@ -1040,6 +1048,7 @@ function hideSheet(sh){
   sh.style.transform='';sh.classList.add('closing');sh.classList.remove('open');
   if(sh.contains(document.activeElement))document.activeElement.blur();
   sh.inert=true;setTimeout(()=>sh.classList.remove('closing'),300);
+  $('scrim').classList.toggle('deep',stack.length>1);sh.classList.remove('under');stack.forEach((x,i)=>x.classList.toggle('under',i<stack.length-1));
   if(stack.length)$('scrim').style.zIndex=30+stack.length*2;
   else{$('scrim').classList.remove('open');document.body.classList.remove('lock')}
   if(sh._last&&document.contains(sh._last)&&!sh._last.closest('[inert]'))sh._last.focus({preventScroll:true});
