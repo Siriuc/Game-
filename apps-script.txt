@@ -30,6 +30,7 @@ const INC_CATS = ['Доход', 'Зарплата', 'Подработка', 'К�
 const ADJ_CAT = 'Корректировка остатка';
 const TYPE_RU = { exp: 'Расход', inc: 'Доход', adj: 'Корректировка' };
 const CARRY_ROW = 15, OTHER_ROW = 18; // лист «Остатки»: перенос с прошлого года и остатки других лет
+const SCRIPT_V = '2027.4';             // версия скрипта: приложение и Claude видят, какая версия развёрнута
 const LAYOUT = '2027.2';              // версия раскладки листов: другая — листы перестраиваются
 const MONEY = '#,##0.00', EUR = '#,##0.00 "€"', EUR_Z = '#,##0.00 "€";-#,##0.00 "€";"–"', GRID = '#,##0.00;-#,##0.00;""';
 const CHECK = '"⚠ "#,##0.00 "€";"⚠ "-#,##0.00 "€";"✓ всё учтено"';
@@ -89,6 +90,7 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.a === 'pull') return locked_(function () { return pull_(); });
   if (p.a === 'summary') return locked_(function () { return summary_(); });
+  if (p.a === 'ping') return locked_(function () { return { ok: true, v: SCRIPT_V, old: !!PropertiesService.getScriptProperties().getProperty(OLD_PROP) }; });
   return HtmlService.createHtmlOutput(
     '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">' +
     '<h2>Мои траты ' + YEAR + ' — работает ✓</h2>' +
@@ -154,8 +156,8 @@ function sync_(b) {
     return false;
   });
   if (dirty) writeOps_(ss, ops, R.rest);
-  let oldSkip = [];
-  try { oldSkip = oldWrite_(ops, oldKeys); } catch (e) { console.log('старая таблица: ' + e); }
+  let oldSkip = [], oldErr = '';
+  try { oldSkip = oldWrite_(ops, oldKeys); } catch (e) { oldErr = String(e && e.message || e); console.log('старая таблица: ' + oldErr); }
 
   const st = readStarts_(ss), bs = (b.starts && typeof b.starts === 'object') ? b.starts : {};
   let sd = false;
@@ -174,6 +176,7 @@ function sync_(b) {
   refresh_(ss, ops, st);
   const out = pull_(ss, ops, st);
   if (oldSkip.length) out.oldSkip = oldSkip;
+  if (oldErr) out.oldErr = oldErr;
   return out;
 }
 
@@ -302,7 +305,7 @@ function pull_(ss, ops, st) {
     if (R.dirty) writeOps_(ss, ops, R.rest);
   }
   return {
-    ok: true,
+    ok: true, v: SCRIPT_V, old: !!PropertiesService.getScriptProperties().getProperty(OLD_PROP),
     items: ops.map(function (o) {
       return { id: o.id, date: o.date, time: o.time, type: o.type, cat: o.cat, amount: o.amount, note: o.note, by: o.by, upd: o.upd };
     }),
