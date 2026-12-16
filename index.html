@@ -1529,6 +1529,7 @@ async function syncNow(){
     S.sync.dels=S.sync.dels.filter(id=>!dels.includes(id));
     Object.keys(starts).forEach(k=>{if(S.sync.spend[k]===starts[k])delete S.sync.spend[k]});
     merge(res);S.sync.last=Date.now();
+    if(Array.isArray(res.oldSkip)&&res.oldSkip.length){const c=[...new Set(res.oldSkip.map(x=>x.cat))].join(', ');setTimeout(()=>toast('В старой таблице нет столбца «'+c+'» — эта трата записана только в таблицу 2027'),1500)}
     if(!first){const y=new Date();y.setDate(y.getDate()-1);const ys=isoD(y);announce(S.items.filter(i=>!had.has(i.id)&&i.by&&i.by!=S.me&&!i.sample&&i.date>=ys))}if(/^https:\/\//.test(res.sheetUrl||''))S.sync.sheetUrl=res.sheetUrl;
     save();render();drawSync('ok');retryN=0;clearTimeout(retryT);
     if(pendCount())queueSync(); // пока шла отправка, могли добавить ещё

@@ -58,6 +58,9 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Мои траты')
     .addItem('Обновить листы', 'rebuildAll')
     .addItem('Как подключить приложение', 'help')
+    .addSeparator()
+    .addItem('Подключить старую таблицу ' + (YEAR - 1) + '…', 'connectOld')
+    .addItem('Отключить старую таблицу ' + (YEAR - 1), 'disconnectOld')
     .addToUi();
 }
 function rebuildAll() {
@@ -125,7 +128,7 @@ function sync_(b) {
   ensure_(ss);
   const R = readOps_(ss);
   let ops = R.ops, dirty = R.dirty;
-  const byId = {};
+  const byId = {}, oldKeys = {};
   ops.forEach(function (o) { byId[o.id] = o; });
   (Array.isArray(b.put) ? b.put : []).forEach(function (x) {
     const it = clean_(x);
@@ -133,10 +136,12 @@ function sync_(b) {
     const cur = byId[it.id];
     if (cur) {
       if (it.upd < cur.upd) return; // в таблице правили позже
+      oldKey_(cur, oldKeys); oldKey_(it, oldKeys);
       Object.assign(cur, it);
     } else {
       ops.push(it);
       byId[it.id] = it;
+      oldKey_(it, oldKeys);
     }
     dirty = true;
   });
@@ -144,10 +149,13 @@ function sync_(b) {
   (Array.isArray(b.del) ? b.del : []).forEach(function (id) { del[String(id)] = 1; });
   ops = ops.filter(function (o) {
     if (!del[o.id]) return true;
+    oldKey_(o, oldKeys);
     dirty = true;
     return false;
   });
   if (dirty) writeOps_(ss, ops, R.rest);
+  let oldSkip = [];
+  try { oldSkip = oldWrite_(ops, oldKeys); } catch (e) { console.log('старая таблица: ' + e); }
 
   const st = readStarts_(ss), bs = (b.starts && typeof b.starts === 'object') ? b.starts : {};
   let sd = false;
@@ -164,7 +172,125 @@ function sync_(b) {
   if (b.avatar && typeof b.avatar === 'object') setAvatar_(b.avatar);
 
   refresh_(ss, ops, st);
-  return pull_(ss, ops, st);
+  const out = pull_(ss, ops, st);
+  if (oldSkip.length) out.oldSkip = oldSkip;
+  return out;
+}
+
+/* ---------- старая таблица прошлого года («Расходы 26») ----------
+   Пока идёт прошлый год, траты с датой прошлого года вписываются и туда: в лист месяца,
+   в строку дня, в столбец категории (сумма всех таких трат за день). С 1 января новые траты
+   имеют дату нового года и в старую таблицу больше не попадают. */
+const OLD_PROP = 'oldSheetId';
+function oldKey_(o, keys) {
+  if (!o || o.type === 'adj' || String(o.date).slice(0, 4) !== String(YEAR - 1)) return;
+  keys[o.date + '|' + (o.type === 'inc' ? '#inc' : o.cat)] = 1;
+}
+function normHead_(v) { return String(v || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]/g, ''); }
+function lev_(a, b) {
+  const d = [];
+  for (let i = 0; i <= a.length; i++) { d[i] = [i]; }
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/* разобрать лист месяца старой таблицы: столбцы категорий, «Доход», строки дней */
+function oldSheet_(old, m, tz) {
+  const sh = old.getSheetByName(MONTHS[m]) || old.getSheets().filter(function (x) { return normHead_(x.getName()) === normHead_(MONTHS[m]); })[0];
+  if (!sh) return null;
+  const W = sh.getLastColumn(), H = Math.min(sh.getLastRow(), 45);
+  if (W < 3 || H < 2) return null;
+  const head = sh.getRange(1, 1, 1, W).getValues()[0].map(normHead_), cats = {};
+  let inc = 0;
+  head.forEach(function (h, i) {
+    if (i < 2 || !h) return;
+    if (h === 'доход' || h === 'доходы') { if (!inc) inc = i + 1; return; }
+    if (/^(итог|итого|день|дата|остаток)/.test(h)) return;
+    cats[h] = i + 1;
+  });
+  const rows = {}, byDay = {};
+  sh.getRange(2, 1, H - 1, 1).getValues().forEach(function (r, i) {
+    const iso = isoOf_(r[0], tz);
+    if (!iso) return;
+    if (!rows[iso]) rows[iso] = i + 2;
+    const d = +iso.slice(8, 10);
+    if (!byDay[d]) byDay[d] = i + 2;
+  });
+  return { sh: sh, cats: cats, inc: inc, rows: rows, byDay: byDay };
+}
+function oldCol_(L, cat) {
+  if (cat === '#inc') return L.inc;
+  const n = normHead_(cat);
+  if (L.cats[n]) return L.cats[n];
+  const near = Object.keys(L.cats).filter(function (h) { return n.length >= 5 && lev_(h, n) <= 2; });
+  return near.length === 1 ? L.cats[near[0]] : 0;
+}
+function oldWrite_(ops, keys) {
+  const ks = Object.keys(keys);
+  if (!ks.length) return [];
+  const id = PropertiesService.getScriptProperties().getProperty(OLD_PROP);
+  if (!id) return [];
+  const old = SpreadsheetApp.openById(id), tz = old.getSpreadsheetTimeZone(), L = {}, cells = {}, skip = [];
+  const lay = function (date) { const m = +date.slice(5, 7) - 1; if (!(m in L)) L[m] = oldSheet_(old, m, tz); return L[m]; };
+  const colOf = function (o) {
+    const l = lay(o.date);
+    return l ? oldCol_(l, o.type === 'inc' ? '#inc' : o.cat) : 0;
+  };
+  ks.forEach(function (k) {
+    const date = k.split('|')[0], cat = k.slice(date.length + 1), l = lay(date);
+    if (!l) return;
+    const row = l.rows[date] || l.byDay[+date.slice(8, 10)], col = oldCol_(l, cat);
+    if (!row) return;
+    if (!col) {
+      let sum = 0;
+      ops.forEach(function (o) { if (o.date === date && o.type === 'exp' && o.cat === cat) sum += o.amount; });
+      if (sum) skip.push({ date: date, cat: cat, amount: round_(sum) });
+      return;
+    }
+    cells[row + ',' + col + ',' + date.slice(5, 7)] = { l: l, row: row, col: col, date: date };
+  });
+  Object.keys(cells).forEach(function (k) {
+    const c = cells[k];
+    let sum = 0;
+    ops.forEach(function (o) {
+      if (o.type === 'adj' || o.date !== c.date) return;
+      if (colOf(o) === c.col) sum += o.amount;
+    });
+    c.l.sh.getRange(c.row, c.col).setValue(sum ? round_(sum) : '');
+  });
+  return skip;
+}
+function connectOld() {
+  const ui = SpreadsheetApp.getUi();
+  const r = ui.prompt('Старая таблица ' + (YEAR - 1),
+    'Вставьте ссылку на таблицу прошлого года (например, «Расходы 26»). До 31 декабря траты из приложения ' +
+    'будут вписываться и туда — в листы месяцев, по дням и категориям. С 1 января — только в эту таблицу.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const m = /\/d\/([\w-]{20,})/.exec(r.getResponseText()) || /^([\w-]{20,})$/.exec(r.getResponseText().trim());
+  if (!m) { ui.alert('Не похоже на ссылку на Google Таблицу.'); return; }
+  let old;
+  try { old = SpreadsheetApp.openById(m[1]); } catch (e) { ui.alert('Не удалось открыть таблицу: ' + e.message); return; }
+  if (old.getId && old.getId() === SpreadsheetApp.getActive().getId()) { ui.alert('Это эта же таблица. Нужна таблица прошлого года.'); return; }
+  const res = connectOld_(m[1]);
+  ui.alert('Подключено: «' + old.getName() + '»',
+    'Вписано в старую таблицу трат из приложения: ' + res.written + '.' +
+    (res.skip.length ? '\n\nНет подходящего столбца для: ' + res.skip.map(function (x) { return x.cat; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).join(', ') +
+      '. Такие траты есть только в этой таблице. Можно добавить в старой таблице столбец с таким названием.' : ''), ui.ButtonSet.OK);
+}
+/* подключить и сразу вписать траты прошлого года, сделанные в приложении (перенесённые из старой таблицы там уже есть) */
+function connectOld_(id) {
+  PropertiesService.getScriptProperties().setProperty(OLD_PROP, id);
+  const ss = SpreadsheetApp.getActive(), ops = readOps_(ss).ops, keys = {};
+  ops.forEach(function (o) { if (!/^g\d+$/.test(o.id)) oldKey_(o, keys); });
+  const written = ops.filter(function (o) { return !/^g\d+$/.test(o.id) && o.type !== 'adj' && String(o.date).slice(0, 4) === String(YEAR - 1); }).length;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return { written: written, skip: oldWrite_(ops, keys) }; } finally { lock.releaseLock(); }
+}
+function disconnectOld() {
+  PropertiesService.getScriptProperties().deleteProperty(OLD_PROP);
+  SpreadsheetApp.getUi().alert('Старая таблица отключена: траты будут записываться только в эту таблицу.');
 }
 
 function pull_(ss, ops, st) {
