@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Траты">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png?v=2">
+<link rel="apple-touch-icon" href="icon-180.png?v=2">
 <style>
 :root{color-scheme:dark;--bg:#0B0D12;--card:#141821;--card2:#1A1F2B;--ink:#F3F4F7;--mute:#8B93A7;--ind:#6366F1;--inc:#10B981;--exp:#F43F5E;--t:255,255,255;--sha:.45;
 --line:rgba(var(--t),var(--la,.08));--line2:rgba(var(--t),var(--la2,.15));--cardPct:74%;--zoom:1;--ff:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Inter,system-ui,sans-serif;--g1:rgba(var(--t),.035);--g2:rgba(var(--t),.06);--g3:rgba(var(--t),.1);
@@ -53,12 +53,13 @@ span.t,span.m{display:block}
 .bank svg{width:22px;height:22px}
 /* фон */
 #bgl,#bgd{position:fixed;inset:0;z-index:0;pointer-events:none;display:none}
-#bgl{background:center/cover no-repeat;filter:blur(var(--bgblur));transform:scale(var(--bgs))}
+#bgl{background:center/cover no-repeat;filter:blur(var(--bgblur));transform:translateZ(0) scale(var(--bgs));will-change:transform}
 #bgd{background:var(--bg);opacity:var(--bgdim)}
 .hasbg #bgl,.hasbg #bgd{display:block}
 .wrap{position:relative;z-index:1;zoom:var(--zoom);max-width:1180px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(110px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .card{background:color-mix(in srgb,var(--card) var(--cardPct),transparent);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 1px 0 rgba(var(--t),.04) inset}
-.hasbg .card,.hasbg .top .ib,.hasbg .ttl{background:color-mix(in srgb,var(--card) var(--cardPct),transparent);-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4)}
+.hasbg .card{background:color-mix(in srgb,var(--card) var(--cardPct),transparent)}
+.hasbg .top .ib,.hasbg .ttl{background:color-mix(in srgb,var(--card) var(--cardPct),transparent);-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4)}
 
 /* верх */
 .top{display:flex;align-items:center;gap:8px;margin-bottom:14px}
@@ -1391,10 +1392,33 @@ function artBg(seed){
   }
   const u=c.toDataURL('image/jpeg',.86);artCache={k:key,u};return u;
 }
-function bgVars(){const st=document.documentElement.style;st.setProperty('--bgblur',S.bg.blur+'px');st.setProperty('--bgs',S.bg.blur?1.08:1);st.setProperty('--bgdim',S.bg.dim/100)}
+/* размытие фона считается один раз в картинку, а не на каждом кадре (CSS blur на весь экран тормозит iPhone) */
+let bgSrc='',bgPre=null,bgJob=0,bgT=null;
+const cssUrl=u=>u?`url("${u.replace(/"/g,'%22')}")`:'';
+function bgVars(){
+  const st=document.documentElement.style,pre=!!bgSrc&&!!S.bg.blur&&bgPre&&bgPre.src==bgSrc&&bgPre.blur==S.bg.blur;
+  const want=pre?bgPre.u:bgSrc;if($('bgl')._u!==want){$('bgl').style.backgroundImage=cssUrl(want);$('bgl')._u=want}
+  if(!pre&&bgSrc&&S.bg.blur){clearTimeout(bgT);bgT=setTimeout(preBlur,250)}
+  st.setProperty('--bgblur',(pre?0:S.bg.blur)+'px');st.setProperty('--bgs',S.bg.blur?1.08:1);st.setProperty('--bgdim',S.bg.dim/100);
+}
+function preBlur(){
+  const src=bgSrc,blur=S.bg.blur,job=++bgJob;if(!src||!blur)return;
+  const img=new Image();if(!/^(data|blob):/.test(src))img.crossOrigin='anonymous';
+  img.onload=()=>{
+    if(job!=bgJob)return;
+    try{
+      const W=innerWidth,H=innerHeight,k=Math.min(1,1000/Math.max(img.naturalWidth,img.naturalHeight)),w=Math.max(1,Math.round(img.naturalWidth*k)),h=Math.max(1,Math.round(img.naturalHeight*k));
+      const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');if(!x||!('filter' in x))return;
+      const r=blur/Math.max(W/w,H/h),m=r*3;x.filter=`blur(${r}px)`;x.drawImage(img,-m,-m,w+2*m,h+2*m);
+      if(x.filter=='none')return;
+      c.toBlob(b=>{if(!b||job!=bgJob||bgSrc!=src||S.bg.blur!=blur)return;if(bgPre&&bgPre.u)URL.revokeObjectURL(bgPre.u);bgPre={src,blur,u:URL.createObjectURL(b)};bgVars()},'image/jpeg',.88);
+    }catch(e){}
+  };
+  img.src=src;
+}
 function setBgLayer(url){
   const on=!!url&&S.bg.mode!='none';document.documentElement.classList.toggle('hasbg',on);
-  $('bgl').style.backgroundImage=on?`url("${url.replace(/"/g,'%22')}")`:'';bgVars();
+  bgSrc=on?url:'';bgVars();
 }
 /* фото дня из Wikimedia Commons (лучшие фото, свободная лицензия) */
 async function seasonPhoto(force){
