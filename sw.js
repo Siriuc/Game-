@@ -1,5 +1,5 @@
 // Кэширует приложение, чтобы оно открывалось без интернета.
-const C = 'traty-v9';
+const C = 'traty-v10';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'apps-script.txt'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
