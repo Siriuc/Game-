@@ -1,0 +1,925 @@
+/**
+ * «Мои траты» — Google Таблица 2027 и синхронизация с приложением.
+ *
+ * Как подключить (один раз, удобнее на компьютере):
+ * 1. Откройте пустую таблицу (sheets.new) → «Расширения» → «Apps Script».
+ * 2. Удалите всё в редакторе, вставьте этот код и нажмите «Сохранить».
+ * 3. Вверху выберите функцию setup → «Выполнить». Разрешите доступ:
+ *    «Проверить разрешения» → ваш аккаунт → «Дополнительно» → «Перейти на страницу…» → «Разрешить».
+ * 4. «Развертывание» → «Новое развертывание» → тип «Веб-приложение».
+ *    Запуск от имени: «Я». У кого есть доступ: «Все». → «Развернуть».
+ * 5. Скопируйте «URL веб-приложения» (заканчивается на /exec) и вставьте его в приложении:
+ *    Настройки → Google Таблица → «Подключить».
+ *
+ * Листы «Январь»…«Декабрь» — как таблица 2026: дни × категории расходов, доход, итог дня, внизу остатки.
+ * Все суммы в них — формулы от листа «Операции», куда приложение пишет каждую запись.
+ * В клетку дня можно вписать сумму и вручную: разница станет записью и появится в приложении.
+ * Ещё листы: «Итоги года», «Остатки», «Категории», «Семья», «Как пользоваться».
+ * Файл Excel: «Файл» → «Скачать» → «Microsoft Excel (.xlsx)» — формулы работают и в Excel.
+ * Не публикуйте адрес /exec: по нему доступны ваши записи.
+ */
+
+const YEAR = 2027;
+const OPS = 'Операции', STARTS = 'Остатки', FAMILY = 'Семья', SUM_SHEET = 'Итоги года', CAT_SHEET = 'Категории', HELP_SHEET = 'Как пользоваться';
+const HEAD = ['ID', 'Дата', 'Время', 'Тип', 'Категория', 'Сумма', 'Комментарий', 'Кто', 'Изменено'];
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const WEEK = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+/* категории расходов — как в приложении; «Другое» всегда последняя: туда же попадает всё, у чего нет своей колонки */
+const BASE = ['Еда', 'Гигиена', 'Кофе-туалет', 'Бензин', 'Подписки', 'Стрижка-Маникюр', 'Одежда', 'Кошка', 'Стройматы', 'Поездки', 'Паркинг', 'Авто', 'Подарки', 'Квартира', 'Другое'];
+const INC_CATS = ['Доход', 'Зарплата', 'Подработка', 'Кэшбэк'];
+const ADJ_CAT = 'Корректировка остатка';
+const TYPE_RU = { exp: 'Расход', inc: 'Доход', adj: 'Корректировка' };
+const CARRY_ROW = 15, OTHER_ROW = 18; // лист «Остатки»: перенос с прошлого года и остатки других лет
+const LAYOUT = '2027.2';              // версия раскладки листов: другая — листы перестраиваются
+const MONEY = '#,##0.00', EUR = '#,##0.00 "€"', EUR_Z = '#,##0.00 "€";-#,##0.00 "€";"–"', GRID = '#,##0.00;-#,##0.00;""';
+const CHECK = '"⚠ "#,##0.00 "€";"⚠ "-#,##0.00 "€";"✓ всё учтено"';
+const HEAD_BG = '#eef0f5', WEEKEND_BG = '#f6f7fb', INPUT_BG = '#fff4cc';
+
+/* ---------- один раз: создать листы ---------- */
+function setup() {
+  const ss = SpreadsheetApp.getActive();
+  ss.rename('Мои траты ' + YEAR);
+  ensure_(ss);
+  const R = readOps_(ss);
+  if (R.dirty) writeOps_(ss, R.ops, R.rest);
+  rebuildAll_(ss, R.ops);
+  writeCarry_(ss, R.ops, readStarts_(ss));
+  ['Лист1', 'Лист 1', 'Sheet1'].forEach(function (n) {
+    const s = ss.getSheetByName(n);
+    if (s && s.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s);
+  });
+  order_(ss);
+  ss.setActiveSheet(ss.getSheetByName(MONTHS[0]));
+  Logger.log('Готово! Теперь: «Развертывание» → «Новое развертывание» → «Веб-приложение».');
+}
+
+/* ---------- меню в таблице ---------- */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Мои траты')
+    .addItem('Обновить листы', 'rebuildAll')
+    .addItem('Как подключить приложение', 'help')
+    .addToUi();
+}
+function rebuildAll() {
+  const ss = SpreadsheetApp.getActive(), cur = ss.getActiveSheet();
+  ensure_(ss);
+  const R = readOps_(ss);
+  if (R.dirty) writeOps_(ss, R.ops, R.rest);
+  rebuildAll_(ss, R.ops);
+  writeCarry_(ss, R.ops, readStarts_(ss));
+  order_(ss);
+  if (cur) ss.setActiveSheet(cur);
+  ss.toast('Листы обновлены');
+}
+function help() {
+  let url = '';
+  try { url = ScriptApp.getService().getUrl() || ''; } catch (e) {}
+  const ui = SpreadsheetApp.getUi();
+  ui.alert('Подключение приложения «Мои траты»',
+    '«Развертывание» → «Управление развертываниями» → скопируйте URL веб-приложения (заканчивается на /exec) ' +
+    'и вставьте его в приложении: Настройки → Google Таблица → «Подключить».' + (url ? '\n\nАдрес: ' + url : ''),
+    ui.ButtonSet.OK);
+}
+
+/* ---------- веб-приложение ---------- */
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.a === 'pull') return locked_(function () { return pull_(); });
+  if (p.a === 'summary') return locked_(function () { return summary_(); });
+  return HtmlService.createHtmlOutput(
+    '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">' +
+    '<h2>Мои траты ' + YEAR + ' — работает ✓</h2>' +
+    '<p>Скопируйте адрес этой страницы и вставьте его в приложении: Настройки → Google Таблица → «Подключить».</p></div>')
+    .setTitle('Мои траты')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function doPost(e) {
+  let b;
+  try { b = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
+  catch (err) { return json_({ ok: false, error: 'неверный запрос' }); }
+  return locked_(function () {
+    if (b.a === 'sync') return sync_(b);
+    if (b.a === 'invite') return invite_(b);
+    if (b.a === 'uninvite') return uninvite_(b);
+    if (b.a === 'pull') return pull_();
+    return { ok: false, error: 'неизвестное действие' };
+  });
+}
+
+function locked_(fn) {
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(28000); }
+  catch (err) { return json_({ ok: false, error: 'таблица занята, попробуйте ещё раз' }); }
+  try { return json_(fn()); }
+  catch (err) { return json_({ ok: false, error: String((err && err.message) || err) }); }
+  finally { lock.releaseLock(); }
+}
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- синхронизация ---------- */
+function sync_(b) {
+  const ss = SpreadsheetApp.getActive();
+  ensure_(ss);
+  const R = readOps_(ss);
+  let ops = R.ops, dirty = R.dirty;
+  const byId = {};
+  ops.forEach(function (o) { byId[o.id] = o; });
+  (Array.isArray(b.put) ? b.put : []).forEach(function (x) {
+    const it = clean_(x);
+    if (!it) return;
+    const cur = byId[it.id];
+    if (cur) {
+      if (it.upd < cur.upd) return; // в таблице правили позже
+      Object.assign(cur, it);
+    } else {
+      ops.push(it);
+      byId[it.id] = it;
+    }
+    dirty = true;
+  });
+  const del = {};
+  (Array.isArray(b.del) ? b.del : []).forEach(function (id) { del[String(id)] = 1; });
+  ops = ops.filter(function (o) {
+    if (!del[o.id]) return true;
+    dirty = true;
+    return false;
+  });
+  if (dirty) writeOps_(ss, ops, R.rest);
+
+  const st = readStarts_(ss), bs = (b.starts && typeof b.starts === 'object') ? b.starts : {};
+  let sd = false;
+  Object.keys(bs).forEach(function (k) {
+    if (!/^\d{4}-\d{2}$/.test(k)) return;
+    const v = bs[k];
+    if (v === null || v === '') {
+      if (k in st) { delete st[k]; sd = true; }
+    } else if (isFinite(Number(v)) && st[k] !== round_(Number(v))) {
+      st[k] = round_(Number(v)); sd = true;
+    }
+  });
+  if (sd) writeStarts_(ss, st);
+  if (b.avatar && typeof b.avatar === 'object') setAvatar_(b.avatar);
+
+  refresh_(ss, ops, st);
+  return pull_(ss, ops, st);
+}
+
+function pull_(ss, ops, st) {
+  ss = ss || SpreadsheetApp.getActive();
+  ensure_(ss);
+  if (!ops) {
+    const R = readOps_(ss);
+    ops = R.ops;
+    if (R.dirty) writeOps_(ss, ops, R.rest);
+  }
+  return {
+    ok: true,
+    items: ops.map(function (o) {
+      return { id: o.id, date: o.date, time: o.time, type: o.type, cat: o.cat, amount: o.amount, note: o.note, by: o.by, upd: o.upd };
+    }),
+    starts: st || readStarts_(ss),
+    family: readFamily_(ss),
+    avatars: readAvatars_(),
+    sheetUrl: ss.getUrl()
+  };
+}
+
+/* ---------- аватарки: маленькие фото участников (до ~8 КБ каждое) ---------- */
+function setAvatar_(a) {
+  const name = String(a.name || '').trim().slice(0, 20);
+  if (!name) return;
+  const p = PropertiesService.getScriptProperties();
+  if (a.data === null || a.data === '') { p.deleteProperty('av:' + name); return; }
+  const d = String(a.data || '');
+  if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(d) || d.length > 8800) return;
+  p.setProperty('av:' + name, d);
+}
+function readAvatars_() {
+  const all = PropertiesService.getScriptProperties().getProperties(), out = {};
+  Object.keys(all).forEach(function (k) { if (k.indexOf('av:') === 0) out[k.slice(3)] = all[k]; });
+  return out;
+}
+
+/* ---------- сводка для виджета на iPhone: ?a=summary ---------- */
+function summary_() {
+  const ss = SpreadsheetApp.getActive();
+  ensure_(ss);
+  const tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone();
+  const now = new Date(), today = Utilities.formatDate(now, tz, 'yyyy-MM-dd'), m = today.slice(0, 7);
+  const ops = readOps_(ss).ops, st = readStarts_(ss);
+  let y = +m.slice(0, 4), mo = +m.slice(5, 7) + 1;
+  if (mo > 12) { mo = 1; y++; }
+  let exp = 0, inc = 0, day = 0;
+  const by = {};
+  ops.forEach(function (o) {
+    if (o.date.slice(0, 7) !== m) return;
+    if (o.type === 'exp') { exp += o.amount; by[o.cat] = (by[o.cat] || 0) + o.amount; if (o.date === today) day += o.amount; }
+    else if (o.type === 'inc') inc += o.amount;
+  });
+  const last = ops.filter(function (o) { return o.type !== 'adj' && o.date <= today; })
+    .sort(function (a, b) { return (b.date + b.time).localeCompare(a.date + a.time) || b.upd - a.upd; })
+    .slice(0, 12).map(function (o) { return { date: o.date, time: o.time, type: o.type, cat: o.cat, amount: o.amount, note: o.note, by: o.by }; });
+  return {
+    ok: true, month: m, today: today,
+    balance: carry_(ops, st, y + '-' + pad_(mo)),
+    exp: round_(exp), inc: round_(inc), todayExp: round_(day),
+    top: Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 6).map(function (c) { return { cat: c, sum: round_(by[c]) }; }),
+    last: last
+  };
+}
+
+function clean_(x) {
+  if (!x || typeof x !== 'object') return null;
+  const id = String(x.id || '').slice(0, 64), date = String(x.date || '');
+  const type = ['exp', 'inc', 'adj'].indexOf(x.type) >= 0 ? x.type : null;
+  const amount = Number(x.amount);
+  if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !type || !isFinite(amount)) return null;
+  return {
+    id: id, date: date, type: type,
+    time: /^\d{2}:\d{2}$/.test(x.time || '') ? x.time : '',
+    cat: String(x.cat || '').trim().slice(0, 40) || defCat_(type),
+    amount: type === 'adj' ? round_(amount) : Math.abs(round_(amount)),
+    note: String(x.note || '').slice(0, 200),
+    by: String(x.by || '').slice(0, 30),
+    upd: Number(x.upd) || Date.now()
+  };
+}
+
+/* ---------- семья ---------- */
+function invite_(b) {
+  const ss = SpreadsheetApp.getActive();
+  ensure_(ss);
+  const email = String(b.email || '').trim().toLowerCase(), name = String(b.name || '').trim().slice(0, 30);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'неверная почта' };
+  const fam = readFamily_(ss), known = fam.some(function (p) { return p.email.toLowerCase() === email; });
+  if (!known && fam.length >= 10) return { ok: false, error: 'в семье уже 10 человек' };
+  let shared = true;
+  try { ss.addEditor(email); } catch (e) { shared = false; }
+  if (!known) ss.getSheetByName(FAMILY).appendRow([txt_(name), email, new Date()]);
+  let mailed = false;
+  const url = String(b.url || ''), app = String(b.app || '');
+  if (/^https:\/\/script\.google\.com\/(?:a\/macros\/[^\/?#]+|macros)\/s\/[\w-]+\/exec$/.test(url) && /^https:\/\/[^\s"'<>]+$/.test(app)) {
+    const link = app + '?connect=' + encodeURIComponent(url) + '&me=' + encodeURIComponent(name);
+    const from = String(b.me || '').trim().slice(0, 30);
+    const html = '<div style="font:16px/1.5 Arial,sans-serif;color:#111">' +
+      '<p>Привет' + (name ? ', ' + esc_(name) : '') + '!</p>' +
+      '<p>' + (from ? esc_(from) + ' приглашает' : 'Тебя приглашают') + ' вести общий бюджет в приложении «Мои траты».</p>' +
+      '<p><a href="' + link + '" style="display:inline-block;padding:12px 20px;background:#6366F1;color:#fff;border-radius:12px;text-decoration:none;font-weight:bold">Открыть «Мои траты»</a></p>' +
+      '<p>На iPhone открой ссылку в Safari, затем нажми «Поделиться» → «На экран „Домой“» — появится иконка приложения.</p>' +
+      '<p>Все записи хранятся в общей Google Таблице: <a href="' + ss.getUrl() + '">' + esc_(ss.getName()) + '</a></p></div>';
+    try {
+      MailApp.sendEmail({ to: email, subject: 'Приглашение в «Мои траты»', htmlBody: html, name: 'Мои траты' });
+      mailed = true;
+    } catch (e) {}
+  }
+  return { ok: true, mailed: mailed, shared: shared, family: readFamily_(ss) };
+}
+
+function uninvite_(b) {
+  const ss = SpreadsheetApp.getActive();
+  ensure_(ss);
+  const email = String(b.email || '').trim().toLowerCase(), sh = ss.getSheetByName(FAMILY);
+  for (let r = sh.getLastRow(); r >= 2; r--) {
+    if (String(sh.getRange(r, 2).getValue()).trim().toLowerCase() === email) sh.deleteRow(r);
+  }
+  try { ss.removeEditor(email); } catch (e) {}
+  return { ok: true, family: readFamily_(ss) };
+}
+
+/* ---------- правки прямо в таблице ---------- */
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    const sh = e.range.getSheet(), name = sh.getName(), m = MONTHS.indexOf(name);
+    if (name !== OPS && name !== STARTS && m < 0) return;
+    let lock = null;
+    try { lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) lock = false; } catch (err) { lock = null; }
+    if (lock === false) { // идёт синхронизация: вернуть формулы и попросить повторить
+      if (m >= 0) restoreCells_(sh, monthLayout_(m, sheetCats_(sh, e.range)), e.range);
+      sh.getParent().toast('Таблица сейчас обновляется из приложения. Повторите правку через минуту.');
+      return;
+    }
+    try {
+      if (name === OPS) opsEdit_(e, sh);
+      else if (name === STARTS) startsEdit_(e, sh);
+      else gridEdit_(e, sh, m);
+    } finally { if (lock) lock.releaseLock(); }
+  } catch (err) {}
+}
+
+/* «Операции»: строку, вписанную вручную, привести к виду приложения (тип, категория, сумма без знака),
+   дать ей номер и время правки; по времени правки приложение понимает, какая версия новее.
+   Строка, где стёрто всё, очищается целиком — запись удалится и в приложении. Строки не переставляются. */
+function opsEdit_(e, sh) {
+  const ss = sh.getParent(), tz = ss.getSpreadsheetTimeZone(), r0 = Math.max(2, e.range.getRow()), r1 = e.range.getLastRow();
+  if (r1 < r0) return;
+  const rg = sh.getRange(r0, 1, r1 - r0 + 1, HEAD.length), rows = rg.getValues(), now = Date.now();
+  const filled = function (c) { return c !== '' && c !== null; };
+  rg.setValues(rows.map(function (r, i) {
+    if (!r.slice(1, 8).some(filled)) return ['', '', '', '', '', '', '', '', ''];
+    const date = isoOf_(r[1], tz), amount = numOf_(r[5]);
+    if (!date || !isFinite(amount) || amount === 0) { r[8] = now; return r.map(txt_); } // ещё не дописана
+    const type = typeOf_(r[3]);
+    return [
+      String(r[0] || '').trim() || 'm' + now.toString(36) + i,
+      dateOf_(date, tz), txt_(timeOf_(r[2], tz)), TYPE_RU[type],
+      txt_(String(r[4] || '').trim() || defCat_(type)),
+      type === 'adj' ? round_(amount) : Math.abs(round_(amount)),
+      txt_(String(r[6] || '').trim()), txt_(String(r[7] || '').trim()), now
+    ];
+  }));
+  writeCarry_(ss, readOps_(ss).ops, readStarts_(ss));
+}
+
+/* «Остатки»: число, вписанное текстом, — в число; подписи и формулы — на место */
+function startsEdit_(e, sh) {
+  const L = startsLayout_(), rg = e.range, r0 = rg.getRow(), r1 = rg.getLastRow(), c0 = rg.getColumn(), c1 = rg.getLastColumn();
+  const input = function (r) { return (r >= 2 && r <= 13) || r === CARRY_ROW; };
+  if (c0 <= 2 && c1 >= 2) {
+    const b = sh.getRange(r0, 2, r1 - r0 + 1, 1), v = b.getValues();
+    let ch = false;
+    v.forEach(function (x, i) {
+      const r = r0 + i;
+      if ((input(r) || r >= OTHER_ROW) && typeof x[0] === 'string' && x[0].trim()) {
+        const n = numOf_(x[0]);
+        if (isFinite(n)) { x[0] = round_(n); ch = true; }
+      }
+    });
+    if (ch) b.setValues(v);
+  }
+  for (let r = r0; r <= Math.min(r1, OTHER_ROW - 1); r++) {
+    for (let c = c0; c <= Math.min(c1, 3); c++) {
+      if (!(c === 2 && input(r))) sh.getRange(r, c).setValue(L.values[r - 1][c - 1]);
+    }
+  }
+}
+
+/* лист месяца: сумма, вписанная в клетку дня, становится записью на листе «Операции»
+   (или уменьшает записи этого дня), остаток на начало уходит на лист «Остатки»,
+   а в клетки возвращаются формулы. Итоги и подписи всегда считаются сами. */
+function gridEdit_(e, sh, m) {
+  const ss = sh.getParent(), rg = e.range, L = monthLayout_(m, sheetCats_(sh, rg));
+  const r0 = rg.getRow(), c0 = rg.getColumn(), vals = rg.getValues(), key = YEAR + '-' + pad_(m + 1);
+  const R = readOps_(ss), st = readStarts_(ss), now = Date.now();
+  const named = L.cats.slice(0, L.rest ? -1 : L.cats.length).map(function (c) { return c.toLowerCase(); });
+  let ops = R.ops, opsCh = false, stCh = false, n = 0;
+  vals.forEach(function (line, i) {
+    line.forEach(function (raw, j) {
+      const row = r0 + i, col = c0 + j, empty = raw === '' || raw === null;
+      if (row === L.S && col === 2) {
+        const v = numOf_(raw);
+        if (empty) { if (key in st) { delete st[key]; stCh = true; } }
+        else if (isFinite(v) && st[key] !== round_(v)) { st[key] = round_(v); stCh = true; }
+        return;
+      }
+      if (row < 2 || row > L.days + 1 || col < 3 || col > L.incC) return;
+      const want = empty ? 0 : numOf_(raw);
+      if (!isFinite(want) || want < 0) return;
+      const date = key + '-' + pad_(row - 1), inc = col === L.incC, cat = inc ? 'Доход' : L.cats[col - 3];
+      const all = !inc && L.rest && col === L.incC - 1; // «Другое»: всё без своей колонки
+      const mine = function (x) {
+        if (x.date !== date || x.type !== (inc ? 'inc' : 'exp')) return false;
+        if (inc) return true;
+        const k = x.cat.toLowerCase();
+        return all ? named.indexOf(k) < 0 : k === cat.toLowerCase();
+      };
+      const delta = round_(want - ops.filter(mine).reduce(function (s, x) { return s + x.amount; }, 0));
+      if (!delta) return;
+      opsCh = true;
+      if (delta > 0) {
+        ops.push({ id: 't' + now.toString(36) + (n++), date: date, time: '', type: inc ? 'inc' : 'exp', cat: cat, amount: delta, note: 'вписано в таблице', by: 'Таблица', upd: now });
+        return;
+      }
+      let left = -delta;
+      const gone = {};
+      ops.filter(mine).sort(function (a, b) { return b.upd - a.upd; }).forEach(function (x) {
+        if (left <= 0) return;
+        if (x.amount <= left + 1e-9) { gone[x.id] = 1; left = round_(left - x.amount); }
+        else { x.amount = round_(x.amount - left); x.upd = now; left = 0; }
+      });
+      ops = ops.filter(function (x) { return !gone[x.id]; });
+    });
+  });
+  if (opsCh) writeOps_(ss, ops, R.rest);
+  if (stCh) writeStarts_(ss, st);
+  restoreCells_(sh, L, rg);
+}
+/* категории листа месяца — как в его первой строке (между «День» и «Доход») */
+function sheetCats_(sh, rg) {
+  if (!rg || rg.getRow() > 1) {
+    const h = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(function (x) { return String(x).trim(); });
+    const p = h.indexOf('Доход');
+    if (p > 2 && h[1] === 'День' && h[p + 1] === 'Итог') return h.slice(2, p);
+  }
+  let cats = null;
+  try { cats = JSON.parse(PropertiesService.getScriptProperties().getProperty('cats') || 'null'); } catch (err) {}
+  return Array.isArray(cats) && cats.length ? cats : catsFor_(readOps_(sh.getParent()).ops);
+}
+/* вернуть подписи и формулы в клетки диапазона; свободное место справа и под таблицей не трогать */
+function restoreCells_(sh, L, rg) {
+  const tz = sh.getParent().getSpreadsheetTimeZone(), r0 = rg.getRow(), c0 = rg.getColumn(), r1 = rg.getLastRow(), c1 = rg.getLastColumn();
+  const put = function (a, b, c, d) {
+    a = Math.max(a, r0); b = Math.min(b, r1); c = Math.max(c, c0); d = Math.min(d, c1);
+    if (a > b || c > d) return;
+    const v = [];
+    for (let r = a; r <= b; r++) {
+      const line = [];
+      for (let k = c; k <= d; k++) line.push(cellOf_(L.values[r - 1][k - 1], tz));
+      v.push(line);
+    }
+    sh.getRange(a, c, b - a + 1, d - c + 1).setValues(v);
+  };
+  put(1, L.T, 1, L.W);     // шапка, дни, «Итого»
+  put(L.S, L.S + 6, 1, 2); // остатки и суммы внизу
+}
+
+/* ---------- листы ---------- */
+function ensure_(ss) {
+  if (!ss.getSheetByName(OPS)) {
+    const o = buildSheet_(ss, opsLayout_());
+    o.hideColumns(1);
+    o.hideColumns(9);
+    validateOps_(o);
+  }
+  ensureStarts_(ss);
+  if (!ss.getSheetByName(FAMILY)) buildSheet_(ss, familyLayout_());
+}
+/* «Остатки»: строки 2–13 — месяцы года, строка 15 — перенос с прошлого года, с 18-й — другие годы */
+function ensureStarts_(ss) {
+  const tz = ss.getSpreadsheetTimeZone();
+  let sh = ss.getSheetByName(STARTS);
+  if (sh) {
+    const a2 = sh.getRange(2, 1).getValue(), k = a2 instanceof Date ? Utilities.formatDate(a2, tz, 'yyyy-MM') : String(a2).trim();
+    if (k === YEAR + '-01' && String(sh.getRange(CARRY_ROW, 1).getValue()).indexOf('Перенос') === 0) return sh;
+  }
+  const old = sh ? readStarts_(ss) : {};
+  sh = buildSheet_(ss, startsLayout_());
+  writeStarts_(ss, old);
+  return sh;
+}
+function fmtOps_(o) {
+  const n = o.getMaxRows() - 1;
+  if (n < 1) return;
+  o.getRange(2, 2, n, 1).setNumberFormat('dd.mm.yyyy');
+  o.getRange(2, 3, n, 1).setNumberFormat('@');
+  o.getRange(2, 6, n, 1).setNumberFormat(MONEY);
+}
+function validateOps_(o) {
+  const n = o.getMaxRows() - 1, cs = o.getParent().getSheetByName(CAT_SHEET), dv = function () { return SpreadsheetApp.newDataValidation(); };
+  if (n < 1) return;
+  o.getRange(2, 2, n, 1).setDataValidation(dv().requireDate().setAllowInvalid(false).setHelpText('Дата, например 05.01.' + YEAR).build());
+  o.getRange(2, 4, n, 1).setDataValidation(dv().requireValueInList(['Расход', 'Доход', 'Корректировка'], true).setAllowInvalid(false).build());
+  o.getRange(2, 6, n, 1).setDataValidation(dv().requireNumberBetween(-1000000, 1000000).setAllowInvalid(false).setHelpText('Сумма числом, например 12,50').build());
+  if (cs) o.getRange(2, 5, n, 1).setDataValidation(dv().requireValueInRange(cs.getRange(2, 1, 99, 1), true).setAllowInvalid(true).setHelpText('Категория с листа «Категории». Новая категория расходов получит свою колонку после синхронизации').build());
+}
+
+function readOps_(ss) {
+  const sh = ss.getSheetByName(OPS), tz = ss.getSpreadsheetTimeZone(), out = [], rest = [];
+  const n = sh.getLastRow() - 1;
+  let dirty = false;
+  if (n < 1) return { ops: out, rest: rest, dirty: false };
+  const now = Date.now(), seen = {};
+  sh.getRange(2, 1, n, HEAD.length).getValues().forEach(function (r, i) {
+    const date = isoOf_(r[1], tz), amount = numOf_(r[5]);
+    if (!date || !isFinite(amount) || amount === 0) { // неполная строка: не трогаем
+      if (r.some(function (c) { return c !== '' && c !== null; })) rest.push(r);
+      return;
+    }
+    let id = String(r[0] || '').trim();
+    if (!id || seen[id]) { id = 'm' + now.toString(36) + i; dirty = true; }
+    seen[id] = 1;
+    let upd = Number(r[8]);
+    if (!upd) { upd = now; dirty = true; }
+    const type = typeOf_(r[3]), cat = String(r[4] || '').trim() || defCat_(type);
+    const amt = type === 'adj' ? round_(amount) : Math.abs(round_(amount));
+    // не в том виде, в каком его считают формулы листов месяцев, — переписать при следующей записи
+    if (!(r[1] instanceof Date) || Utilities.formatDate(r[1], tz, 'HH:mm') !== '00:00' || r[5] !== amt || r[3] !== TYPE_RU[type] || r[4] !== cat) dirty = true;
+    out.push({
+      id: id, date: date, type: type, time: timeOf_(r[2], tz), cat: cat, amount: amt,
+      note: String(r[6] || '').trim(), by: String(r[7] || '').trim(), upd: upd
+    });
+  });
+  return { ops: out, rest: rest, dirty: dirty };
+}
+
+function writeOps_(ss, ops, rest) {
+  const sh = ss.getSheetByName(OPS), tz = ss.getSpreadsheetTimeZone();
+  ops.sort(function (a, b) {
+    const x = a.date + ' ' + (a.time || ''), y = b.date + ' ' + (b.time || '');
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+  const rows = ops.map(function (o) {
+    return [o.id, dateOf_(o.date, tz), txt_(o.time || ''), TYPE_RU[o.type], txt_(o.cat), o.amount, txt_(o.note || ''), txt_(o.by || ''), o.upd];
+  });
+  (rest || []).forEach(function (r) { rows.push(r.map(txt_)); });
+  const need = rows.length + 1 - sh.getMaxRows();
+  if (need > 0) { sh.insertRowsAfter(sh.getMaxRows(), need + 200); fmtOps_(sh); validateOps_(sh); }
+  const last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, HEAD.length).clearContent();
+  if (rows.length) sh.getRange(2, 1, rows.length, HEAD.length).setValues(rows);
+}
+
+function readStarts_(ss) {
+  const sh = ss.getSheetByName(STARTS), tz = ss.getSpreadsheetTimeZone(), out = {};
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return out;
+  sh.getRange(2, 1, n, 2).getValues().forEach(function (r) {
+    const k = r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM') : String(r[0] || '').trim();
+    // как в формулах (ISNUMBER): учитываются только числа
+    if (/^\d{4}-\d{2}$/.test(k) && typeof r[1] === 'number' && isFinite(r[1])) out[k] = round_(r[1]);
+  });
+  return out;
+}
+function writeStarts_(ss, st) {
+  const sh = ss.getSheetByName(STARTS), y = String(YEAR), col = [];
+  for (let i = 1; i <= 12; i++) { const k = y + '-' + pad_(i); col.push([st[k] != null ? st[k] : '']); }
+  sh.getRange(2, 2, 12, 1).setValues(col);
+  const last = sh.getLastRow();
+  if (last >= OTHER_ROW) sh.getRange(OTHER_ROW, 1, last - OTHER_ROW + 1, 2).clearContent();
+  const rows = Object.keys(st).filter(function (k) { return k.slice(0, 4) !== y; }).sort().map(function (k) { return [txt_(k), st[k]]; });
+  if (rows.length) sh.getRange(OTHER_ROW, 1, rows.length, 2).setValues(rows);
+}
+/* остаток на 1 января пересчитывается, только если в таблице есть записи или остатки прошлых лет;
+   иначе остаётся то, что вписано вручную */
+function writeCarry_(ss, ops, st) {
+  const y0 = YEAR + '-01';
+  const past = ops.some(function (o) { return o.date < y0; }) || Object.keys(st).some(function (k) { return k < y0; });
+  if (!past) return;
+  const c = ss.getSheetByName(STARTS).getRange(CARRY_ROW, 2), v = carry_(ops, st);
+  if (c.getValue() !== v) c.setValue(v);
+}
+function readFamily_(ss) {
+  const sh = ss.getSheetByName(FAMILY), n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  return sh.getRange(2, 1, n, 2).getValues()
+    .filter(function (r) { return r[0] || r[1]; })
+    .map(function (r) { return { name: String(r[0] || ''), email: String(r[1] || '') }; });
+}
+
+/* ---------- листы месяцев: как таблица 2026, все суммы — формулы от листа «Операции» ---------- */
+function refresh_(ss, ops, st) {
+  const p = PropertiesService.getScriptProperties(), cats = catsFor_(ops);
+  const missing = MONTHS.concat([SUM_SHEET, CAT_SHEET]).some(function (n) { return !ss.getSheetByName(n); });
+  if (missing || p.getProperty('cats') !== JSON.stringify(cats) || p.getProperty('layout') !== LAYOUT) rebuildAll_(ss, ops, cats);
+  writeCarry_(ss, ops, st);
+}
+function rebuildAll_(ss, ops, cats) {
+  cats = cats || catsFor_(ops || readOps_(ss).ops);
+  for (let m = 0; m < 12; m++) buildMonth_(ss, m, cats);
+  buildSheet_(ss, yearLayout_(cats), 12);
+  buildSheet_(ss, catsLayout_(cats));
+  if (!ss.getSheetByName(HELP_SHEET)) buildSheet_(ss, helpLayout_());
+  const o = ss.getSheetByName(OPS);
+  if (o) validateOps_(o);
+  const p = PropertiesService.getScriptProperties();
+  p.setProperty('cats', JSON.stringify(cats));
+  p.setProperty('layout', LAYOUT);
+}
+/* колонки расходов: категории приложения, затем новые категории этого года (по алфавиту), «Другое» — последней.
+   Имена, которые формулы поняли бы как условие (=, <, >, *, ?, ~) или как служебные колонки, своей колонки
+   не получают: такие расходы считаются в «Другое». */
+function catsFor_(ops) {
+  const out = BASE.filter(function (c) { return c !== 'Другое'; }), low = out.map(function (c) { return c.toLowerCase(); }), extra = [];
+  const bad = /^[=+\-@<>']|[*?~]/, reserved = ['другое', 'доход', 'итог', 'итого', 'день'];
+  ops.forEach(function (o) {
+    const c = o.cat, k = c.toLowerCase();
+    if (o.type !== 'exp' || o.date.slice(0, 4) !== String(YEAR) || bad.test(c) || reserved.indexOf(k) >= 0 || low.indexOf(k) >= 0) return;
+    low.push(k);
+    extra.push(c);
+  });
+  extra.sort(function (a, b) { return a.localeCompare(b, 'ru'); });
+  return out.concat(extra, ['Другое']);
+}
+function order_(ss) {
+  let pos = 1;
+  MONTHS.concat([SUM_SHEET, OPS, STARTS, CAT_SHEET, FAMILY, HELP_SHEET]).forEach(function (n) {
+    const sh = ss.getSheetByName(n);
+    if (sh) { ss.setActiveSheet(sh); ss.moveActiveSheet(pos++); }
+  });
+}
+/* остаток на 1 января: цепочка «начало + доходы − расходы» по всем прошлым месяцам */
+function carry_(ops, st, y0) {
+  const fl = {}, keys = {};
+  y0 = y0 || YEAR + '-01';
+  ops.forEach(function (o) {
+    const k = o.date.slice(0, 7);
+    if (k >= y0) return;
+    fl[k] = (fl[k] || 0) + (o.type === 'exp' ? -o.amount : o.amount);
+    keys[k] = 1;
+  });
+  Object.keys(st).forEach(function (k) { if (k < y0) keys[k] = 1; });
+  const ks = Object.keys(keys).sort();
+  if (!ks.length) return 0;
+  let y = +ks[0].slice(0, 4), mo = +ks[0].slice(5, 7), prev = 0;
+  for (let g = 0; g < 1200; g++) {
+    const k = y + '-' + pad_(mo);
+    if (k >= y0) break;
+    prev = (st[k] != null ? Number(st[k]) : prev) + (fl[k] || 0);
+    if (++mo > 12) { mo = 1; y++; }
+  }
+  return round_(prev);
+}
+
+function buildMonth_(ss, m, cats) {
+  buildSheet_(ss, monthLayout_(m, cats), m);
+}
+function buildSheet_(ss, L, index) {
+  let sh = ss.getSheetByName(L.name);
+  if (!sh) sh = ss.insertSheet(L.name, index == null ? ss.getSheets().length : Math.min(index, ss.getSheets().length));
+  else { sh.clear(); sh.clearNotes(); }
+  applyLayout_(sh, L);
+  return sh;
+}
+/* записать раскладку на лист: сначала форматы (чтобы «2027-01» осталось текстом), потом значения и формулы */
+function applyLayout_(sh, L) {
+  const tz = sh.getParent().getSpreadsheetTimeZone(), W = L.values[0].length, n = L.values.length;
+  let needR = n;
+  (L.styles || []).forEach(function (s) { needR = Math.max(needR, s.r + (s.nr || 1) - 1); });
+  if (sh.getMaxRows() < needR) sh.insertRowsAfter(sh.getMaxRows(), needR - sh.getMaxRows());
+  if (sh.getMaxColumns() < W) sh.insertColumnsAfter(sh.getMaxColumns(), W - sh.getMaxColumns());
+  (L.styles || []).forEach(function (s) { if (s.fmt) sh.getRange(s.r, s.c, s.nr || 1, s.nc || 1).setNumberFormat(s.fmt); });
+  sh.getRange(1, 1, n, W).setValues(L.values.map(function (row) {
+    return row.map(function (x) { return cellOf_(x, tz); });
+  }));
+  if (L.band) {
+    const bg = [];
+    for (let r = 0; r < L.band.n; r++) {
+      const c = L.band.rows.indexOf(L.band.r + r) >= 0 ? L.band.bg : null, line = [];
+      for (let k = 0; k < W; k++) line.push(c);
+      bg.push(line);
+    }
+    sh.getRange(L.band.r, 1, L.band.n, W).setBackgrounds(bg);
+  }
+  (L.styles || []).forEach(function (s) {
+    const rg = sh.getRange(s.r, s.c, s.nr || 1, s.nc || 1);
+    if (s.bold) rg.setFontWeight('bold');
+    if (s.bg) rg.setBackground(s.bg);
+    if (s.wrap) rg.setWrap(true);
+    if (s.top) rg.setVerticalAlignment('top');
+    if (s.right) rg.setHorizontalAlignment('right');
+  });
+  (L.notes || []).forEach(function (x) { sh.getRange(x.r, x.c).setNote(x.text); });
+  if (L.frozen) { sh.setFrozenRows(L.frozen[0]); sh.setFrozenColumns(L.frozen[1]); }
+  (L.widths || []).forEach(function (w) { sh.setColumnWidth(w[0], w[1]); });
+}
+function cellOf_(x, tz) { return x && typeof x === 'object' && x.d ? dateOf_(x.d, tz) : x; }
+/* текст с апострофом впереди Google хранит как есть: «=…» не станет формулой, «05.01» — датой */
+function txt_(v) { return typeof v === 'string' && v !== '' ? "'" + v : v; }
+function defCat_(type) { return type === 'inc' ? 'Доход' : type === 'adj' ? ADJ_CAT : 'Другое'; }
+
+/* ---------- раскладки листов (по ним же собран файл Excel «Траты 2027.xlsx») ---------- */
+function opsRef_(col) { return "'" + OPS + "'!$" + col + ':$' + col; }
+function monthLayout_(m, cats) {
+  const name = MONTHS[m], key = YEAR + '-' + pad_(m + 1), days = new Date(YEAR, m + 1, 0).getDate();
+  const nc = cats.length, incC = nc + 3, totC = nc + 4, W = totC, L = colL_, lastCat = L(incC - 1);
+  const T = days + 2, S = T + 1, last = days + 1, rest = cats[nc - 1] === 'Другое';
+  const F = opsRef_('F'), B = opsRef_('B'), D = opsRef_('D'), E = opsRef_('E');
+  const inMonth = B + ',">="&$A$2,' + B + ',"<"&($A$' + last + '+1)';
+  const values = [[name, 'День'].concat(cats, ['Доход', 'Итог'])], weekend = [];
+  for (let d = 1; d <= days; d++) {
+    const r = d + 1, wd = new Date(YEAR, m, d).getDay(), line = [{ d: key + '-' + pad_(d) }, WEEK[wd]];
+    for (let c = 3; c < incC; c++) {
+      if (rest && c === incC - 1) { // «Другое» = все расходы дня минус свои колонки
+        line.push('=ROUND(SUMIFS(' + F + ',' + B + ',$A' + r + ',' + D + ',"Расход")' + (c > 3 ? '-SUM(C' + r + ':' + L(c - 1) + r + ')' : '') + ',2)');
+      } else {
+        line.push('=SUMIFS(' + F + ',' + B + ',$A' + r + ',' + D + ',"Расход",' + E + ',' + L(c) + '$1)');
+      }
+    }
+    line.push('=SUMIFS(' + F + ',' + B + ',$A' + r + ',' + D + ',"Доход")');
+    line.push('=ROUND(' + L(incC) + r + '-SUM(C' + r + ':' + lastCat + r + '),2)');
+    values.push(line);
+    if (wd === 0 || wd === 6) weekend.push(r);
+  }
+  const tot = ['Итого', ''];
+  for (let c = 3; c <= W; c++) tot.push('=SUM(' + L(c) + '2:' + L(c) + last + ')');
+  values.push(tot);
+  const line = function (label, f) { const a = [label, f]; while (a.length < W) a.push(''); return a; };
+  const manual = "'" + STARTS + "'!$B$" + (m + 2);
+  const prev = m === 0 ? "'" + STARTS + "'!$B$" + CARRY_ROW : "'" + MONTHS[m - 1] + "'!$B$" + (new Date(YEAR, m, 0).getDate() + 4);
+  values.push(line('Остаток на начало', '=IF(ISNUMBER(' + manual + '),' + manual + ',' + prev + ')'));
+  values.push(line('Остаток на конец', '=B' + S + '+B' + (S + 4) + '-B' + (S + 3) + '+B' + (S + 5)));
+  values.push(line('В среднем в день', '=B' + (S + 3) + '/IF(AND(TODAY()>=$A$2,TODAY()<=$A$' + last + '),DAY(TODAY()),' + days + ')'));
+  values.push(line('Всего расходов', '=SUM(C' + T + ':' + lastCat + T + ')'));
+  values.push(line('Всего доходов', '=' + L(incC) + T));
+  values.push(line('Корректировки', '=SUMIFS(' + F + ',' + D + ',"Корректировка",' + inMonth + ')'));
+  values.push(line('Проверка', '=ROUND(ABS(SUMIFS(' + F + ',' + D + ',"Расход",' + inMonth + ')-B' + (S + 3) + ')+ABS(SUMIFS(' + F + ',' + D + ',"Доход",' + inMonth + ')-B' + (S + 4) + '),2)'));
+  const widths = [[1, 140], [2, 100]];
+  for (let c = 3; c <= W; c++) widths.push([c, 92]);
+  const notes = [
+    { r: S, c: 2, text: m === 0
+      ? 'Перенос с ' + (YEAR - 1) + ' года (лист «Остатки», B' + CARRY_ROW + '). Если вписать сумму в «Остатки» B2 — возьмётся она.'
+      : 'Остаток на конец прошлого месяца. Если вписать сумму в «Остатки» B' + (m + 2) + ' — возьмётся она.' },
+    { r: S + 1, c: 2, text: 'Остаток на начало + доходы − расходы + корректировки.' },
+    { r: S + 2, c: 2, text: 'Расходы месяца, делённые на число дней. В текущем месяце — на прошедшие дни, как в приложении.' },
+    { r: S + 6, c: 2, text: 'Сверка с листом «Операции»: «✓ всё учтено» — каждая запись месяца попала в свою клетку. «⚠ сумма» — столько записей не вошло в таблицу (например, дата вписана со временем).' }
+  ];
+  if (rest) notes.push({ r: 1, c: incC - 1, text: 'Сюда же попадают расходы с категорией, у которой нет своей колонки.' });
+  return {
+    name: name, days: days, T: T, S: S, cats: cats, rest: rest, incC: incC, totC: totC, W: W, values: values,
+    band: { r: 2, n: days, rows: weekend, bg: WEEKEND_BG },
+    styles: [
+      { r: 1, c: 1, nr: 1, nc: W, bold: true, bg: HEAD_BG },
+      { r: 1, c: 3, nr: 1, nc: W - 2, wrap: true, right: true },
+      { r: 2, c: 1, nr: days, nc: 1, fmt: 'dd.mm.yyyy' },
+      { r: 2, c: 3, nr: days, nc: W - 2, fmt: GRID },
+      { r: 2, c: totC, nr: days, nc: 1, bold: true },
+      { r: T, c: 1, nr: 1, nc: W, bold: true, bg: HEAD_BG },
+      { r: T, c: 3, nr: 1, nc: W - 2, fmt: MONEY },
+      { r: S, c: 1, nr: 7, nc: 1, bold: true },
+      { r: S, c: 2, nr: 6, nc: 1, fmt: EUR },
+      { r: S + 6, c: 2, nr: 1, nc: 1, fmt: CHECK }
+    ],
+    notes: notes,
+    frozen: [1, 2],
+    widths: widths
+  };
+}
+function yearLayout_(cats) {
+  const nc = cats.length, L = colL_, er = nc + 2;
+  const T = function (m) { return new Date(YEAR, m + 1, 0).getDate() + 2; };
+  const ref = function (m, cell) { return "='" + MONTHS[m] + "'!" + cell; };
+  const values = [['Итоги ' + YEAR].concat(MONTHS, ['За год', 'Доля'])];
+  cats.forEach(function (c, i) {
+    const r = i + 2, a = [c];
+    for (let m = 0; m < 12; m++) a.push(ref(m, L(i + 3) + T(m)));
+    a.push('=SUM(B' + r + ':M' + r + ')', '=IF($N$' + er + '=0,0,N' + r + '/$N$' + er + ')');
+    values.push(a);
+  });
+  const row = function (label, f, year) { const a = [label]; for (let m = 0; m < 12; m++) a.push(f(m)); a.push(year, ''); return a; };
+  const sum = function (r) { return '=SUM(B' + r + ':M' + r + ')'; };
+  values.push(row('Всего расходов', function (m) { return ref(m, 'B' + (T(m) + 4)); }, sum(er)));
+  values.push(row('Доходы', function (m) { return ref(m, 'B' + (T(m) + 5)); }, sum(er + 1)));
+  values.push(row('Доходы − расходы', function (m) { return '=' + L(m + 2) + (er + 1) + '-' + L(m + 2) + er; }, sum(er + 2)));
+  values.push(row('Корректировки', function (m) { return ref(m, 'B' + (T(m) + 6)); }, sum(er + 3)));
+  values.push(row('Остаток на начало', function (m) { return ref(m, 'B' + (T(m) + 1)); }, '=B' + (er + 4)));
+  values.push(row('Остаток на конец', function (m) { return ref(m, 'B' + (T(m) + 2)); }, '=M' + (er + 5)));
+  values.push(row('Проверка', function (m) { return ref(m, 'B' + (T(m) + 7)); }, sum(er + 6)));
+  const widths = [[1, 170]];
+  for (let c = 2; c <= 13; c++) widths.push([c, 92]);
+  widths.push([14, 104], [15, 60]);
+  return {
+    name: SUM_SHEET, values: values,
+    styles: [
+      { r: 2, c: 2, nr: nc, nc: 13, fmt: EUR_Z },
+      { r: 2, c: 15, nr: nc, nc: 1, fmt: '0.0%' },
+      { r: er, c: 2, nr: 6, nc: 13, fmt: EUR },
+      { r: er + 6, c: 2, nr: 1, nc: 13, fmt: CHECK },
+      { r: 1, c: 1, nr: 1, nc: 15, bold: true, bg: HEAD_BG },
+      { r: 1, c: 2, nr: 1, nc: 14, right: true },
+      { r: er, c: 1, nr: 1, nc: 15, bold: true, bg: HEAD_BG },
+      { r: er + 1, c: 1, nr: 6, nc: 1, bold: true },
+      { r: 2, c: 14, nr: nc + 7, nc: 1, bold: true }
+    ],
+    notes: [
+      { r: 1, c: 15, text: 'Доля категории во всех расходах года.' },
+      { r: er + 6, c: 1, text: 'Сверка каждого месяца с листом «Операции». «✓ всё учтено» — все записи вошли в таблицу.' }
+    ],
+    frozen: [1, 1],
+    widths: widths
+  };
+}
+function catsLayout_(cats) {
+  const values = [['Категория', 'Тип', 'Где на листах месяцев']];
+  cats.forEach(function (c) {
+    values.push([c, 'Расход', c === 'Другое' ? 'колонка «Другое» — и все расходы, у которых нет своей колонки' : 'колонка «' + c + '»']);
+  });
+  INC_CATS.forEach(function (c) { values.push([c, 'Доход', 'колонка «Доход»']); });
+  values.push([ADJ_CAT, 'Корректировка', 'строка «Корректировки» внизу месяца']);
+  return {
+    name: CAT_SHEET, values: values,
+    styles: [{ r: 1, c: 1, nr: 1, nc: 3, bold: true, bg: HEAD_BG }],
+    notes: [{ r: 1, c: 1, text: 'Новая категория расходов из приложения сама получает колонку на листах месяцев при следующей синхронизации.' }],
+    frozen: [1, 0],
+    widths: [[1, 180], [2, 120], [3, 380]]
+  };
+}
+function startsLayout_() {
+  const values = [['Месяц', 'Остаток на начало (вписать, если нужно)', 'Сейчас в таблице']];
+  for (let m = 0; m < 12; m++) values.push([YEAR + '-' + pad_(m + 1), '', "='" + MONTHS[m] + "'!B" + (new Date(YEAR, m + 1, 0).getDate() + 3)]);
+  values.push(['', '', '']);
+  values.push(['Перенос с ' + (YEAR - 1) + ' года', 0, 'Остаток на 1 января, если B2 пусто. Скрипт сам пересчитывает его по записям прошлых лет.']);
+  values.push(['', '', '']);
+  values.push(['Другие годы (заполняет приложение)', '', '']);
+  return {
+    name: STARTS, values: values,
+    styles: [
+      { r: 2, c: 1, nr: 12, nc: 1, fmt: '@' },
+      { r: OTHER_ROW, c: 1, nr: 300, nc: 1, fmt: '@' },
+      { r: 2, c: 2, nr: 12, nc: 2, fmt: EUR },
+      { r: CARRY_ROW, c: 2, nr: 1, nc: 1, fmt: EUR },
+      { r: OTHER_ROW, c: 2, nr: 300, nc: 1, fmt: EUR },
+      { r: 1, c: 1, nr: 1, nc: 3, bold: true, bg: HEAD_BG },
+      { r: 2, c: 2, nr: 12, nc: 1, bg: INPUT_BG },
+      { r: CARRY_ROW, c: 2, nr: 1, nc: 1, bg: INPUT_BG },
+      { r: CARRY_ROW, c: 1, nr: 1, nc: 1, bold: true },
+      { r: OTHER_ROW - 1, c: 1, nr: 1, nc: 1, bold: true }
+    ],
+    notes: [{ r: 1, c: 2, text: 'Пусто — остаток переносится с конца прошлого месяца. Впишите сумму, только если реальный остаток другой: она заменит перенос.' }],
+    frozen: [1, 0],
+    widths: [[1, 250], [2, 250], [3, 150]]
+  };
+}
+function opsLayout_() {
+  return {
+    name: OPS, values: [HEAD.slice()],
+    styles: [
+      { r: 2, c: 2, nr: 999, nc: 1, fmt: 'dd.mm.yyyy' },
+      { r: 2, c: 3, nr: 999, nc: 1, fmt: '@' },
+      { r: 2, c: 6, nr: 999, nc: 1, fmt: MONEY },
+      { r: 1, c: 1, nr: 1, nc: HEAD.length, bold: true, bg: HEAD_BG }
+    ],
+    frozen: [1, 0],
+    widths: [[2, 96], [3, 60], [4, 110], [5, 150], [6, 90], [7, 240], [8, 100]]
+  };
+}
+function familyLayout_() {
+  return {
+    name: FAMILY, values: [['Имя', 'Почта', 'Добавлен']],
+    styles: [{ r: 2, c: 3, nr: 300, nc: 1, fmt: 'dd.mm.yyyy' }, { r: 1, c: 1, nr: 1, nc: 3, bold: true, bg: HEAD_BG }],
+    frozen: [1, 0],
+    widths: [[1, 140], [2, 220], [3, 100]]
+  };
+}
+function helpLayout_() {
+  const v = [
+    ['Мои траты ' + YEAR + ' — как пользоваться', ''],
+    ['', ''],
+    ['Листы', ''],
+    ['Январь … Декабрь', 'Как таблица ' + (YEAR - 1) + ': дни, категории расходов, доход и итог дня. Внизу — остаток на начало и конец месяца, средний расход в день, всего расходов и доходов, корректировки и проверка.'],
+    ['Итоги года', 'Расходы по категориям за каждый месяц и за год, доля категории, доходы, остатки.'],
+    ['Операции', 'Все записи: одна строка — одна трата, доход или корректировка. Листы месяцев считаются по этому листу сами.'],
+    ['Остатки', 'Остаток на начало месяца, если реальный отличается от остатка на конец прошлого (жёлтые клетки), и перенос с ' + (YEAR - 1) + ' года.'],
+    ['Категории', 'Категории приложения. Расход с категорией, у которой нет своей колонки, считается в «Другое».'],
+    ['Семья', 'Кто ещё ведёт записи. Заполняет приложение.'],
+    ['', ''],
+    ['Как добавить запись', ''],
+    ['Из приложения', 'Запись сама попадает на лист «Операции» Google Таблицы, а оттуда — в листы месяцев.'],
+    ['Вручную', 'Новая строка на листе «Операции», как в примере ниже. В Google Таблице можно вписать сумму и прямо в клетку дня — она станет записью и появится в приложении.'],
+    ['', ''],
+    ['Пример строки на листе «Операции»', ''],
+    ['Дата', '05.01.' + YEAR + ' — день записи'],
+    ['Время', '08:40 (можно не заполнять)'],
+    ['Тип', 'Расход, Доход или Корректировка — выбрать из списка'],
+    ['Категория', 'Кофе-туалет — выбрать из списка'],
+    ['Сумма', '4,80 — без знака «минус»'],
+    ['Комментарий', 'Капучино (можно не заполнять)'],
+    ['Кто', 'имя (можно не заполнять)'],
+    ['', ''],
+    ['Цвета', ''],
+    ['Жёлтая клетка', 'Можно вписать своё значение. Остальные клетки считаются формулами.'],
+    ['Серая строка', 'Суббота и воскресенье.'],
+    ['', ''],
+    ['Проверка', 'Внизу каждого месяца: «✓ всё учтено» — все записи месяца с листа «Операции» вошли в таблицу.'],
+    ['Excel', 'Свежий файл Excel: в Google Таблице «Файл» → «Скачать» → «Microsoft Excel (.xlsx)». В Excel всё считается так же; вписывать записи там — на лист «Операции».']
+  ];
+  return {
+    name: HELP_SHEET, values: v,
+    styles: [
+      { r: 1, c: 1, nr: 1, nc: 1, bold: true },
+      { r: 3, c: 1, nr: 1, nc: 1, bold: true },
+      { r: 11, c: 1, nr: 1, nc: 1, bold: true },
+      { r: 15, c: 1, nr: 1, nc: 1, bold: true },
+      { r: 16, c: 1, nr: 7, nc: 2, bg: '#f6f7fb' },
+      { r: 24, c: 1, nr: 1, nc: 1, bold: true },
+      { r: 25, c: 1, nr: 1, nc: 1, bg: INPUT_BG },
+      { r: 26, c: 1, nr: 1, nc: 2, bg: WEEKEND_BG },
+      { r: 28, c: 1, nr: 2, nc: 1, bold: true },
+      { r: 1, c: 2, nr: v.length, nc: 1, wrap: true, top: true },
+      { r: 1, c: 1, nr: v.length, nc: 1, top: true }
+    ],
+    widths: [[1, 230], [2, 560]]
+  };
+}
+
+/* ---------- помощники ---------- */
+function pad_(n) { return (n < 10 ? '0' : '') + n; }
+function round_(n) { return Math.round(n * 100) / 100; }
+function colL_(c) { let s = ''; while (c > 0) { const r = (c - 1) % 26; s = String.fromCharCode(65 + r) + s; c = Math.floor((c - 1) / 26); } return s; }
+function esc_(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function numOf_(v) {
+  if (typeof v === 'number') return v;
+  return parseFloat(String(v == null ? '' : v).replace(/[\s €]/g, '').replace('−', '-').replace(',', '.'));
+}
+function dateOf_(iso, tz) { return Utilities.parseDate(iso, tz, 'yyyy-MM-dd'); }
+function isoOf_(v, tz) {
+  if (v instanceof Date && !isNaN(v)) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  const s = String(v || '').trim();
+  let m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
+  if (m) return m[3] + '-' + pad_(+m[2]) + '-' + pad_(+m[1]);
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
+}
+function timeOf_(v, tz) {
+  if (v instanceof Date && !isNaN(v)) return Utilities.formatDate(v, tz, 'HH:mm');
+  const m = String(v || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  return m ? pad_(+m[1]) + ':' + m[2] : '';
+}
+function typeOf_(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (s.indexOf('дох') === 0 || s === 'inc') return 'inc';
+  if (s.indexOf('кор') === 0 || s === 'adj') return 'adj';
+  return 'exp';
+}
