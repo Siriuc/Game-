@@ -420,6 +420,9 @@ function sheetCats_(sh, rg) {
 }
 /* вернуть подписи и формулы в клетки диапазона; свободное место справа и под таблицей не трогать */
 function restoreCells_(sh, L, rg) {
+  return enLocale_(sh.getParent(), function () { restoreCellsIn_(sh, L, rg); });
+}
+function restoreCellsIn_(sh, L, rg) {
   const tz = sh.getParent().getSpreadsheetTimeZone(), r0 = rg.getRow(), c0 = rg.getColumn(), r1 = rg.getLastRow(), c1 = rg.getLastColumn();
   const put = function (a, b, c, d) {
     a = Math.max(a, r0); b = Math.min(b, r1); c = Math.max(c, c0); d = Math.min(d, c1);
@@ -566,7 +569,21 @@ function refresh_(ss, ops, st) {
   if (missing || p.getProperty('cats') !== JSON.stringify(cats) || p.getProperty('layout') !== LAYOUT) rebuildAll_(ss, ops, cats);
   writeCarry_(ss, ops, st);
 }
+/* Формулы пишутся в английском виде (запятые между аргументами). В таблице с русскими
+   настройками (там между аргументами «;») Google принял бы их за ошибку (#ERROR!).
+   Поэтому на время записи формул таблица переключается на en_US, потом настройки возвращаются. */
+let LOC_DEPTH = 0;
+function enLocale_(ss, fn) {
+  if (LOC_DEPTH++ > 0) { try { return fn(); } finally { LOC_DEPTH--; } }
+  const loc = ss.getSpreadsheetLocale(), need = !/^en/.test(loc || '');
+  if (need) ss.setSpreadsheetLocale('en_US');
+  try { return fn(); }
+  finally { LOC_DEPTH--; if (need) { SpreadsheetApp.flush(); ss.setSpreadsheetLocale(loc); } }
+}
 function rebuildAll_(ss, ops, cats) {
+  return enLocale_(ss, function () { rebuildAllIn_(ss, ops, cats); });
+}
+function rebuildAllIn_(ss, ops, cats) {
   cats = cats || catsFor_(ops || readOps_(ss).ops);
   for (let m = 0; m < 12; m++) buildMonth_(ss, m, cats);
   buildSheet_(ss, yearLayout_(cats), 12);
@@ -635,6 +652,9 @@ function buildSheet_(ss, L, index) {
 }
 /* записать раскладку на лист: сначала форматы (чтобы «2027-01» осталось текстом), потом значения и формулы */
 function applyLayout_(sh, L) {
+  return enLocale_(sh.getParent(), function () { applyLayoutIn_(sh, L); });
+}
+function applyLayoutIn_(sh, L) {
   const tz = sh.getParent().getSpreadsheetTimeZone(), W = L.values[0].length, n = L.values.length;
   let needR = n;
   (L.styles || []).forEach(function (s) { needR = Math.max(needR, s.r + (s.nr || 1) - 1); });
