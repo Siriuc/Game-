@@ -261,6 +261,9 @@ button.stat:active{transform:scale(.97)}
 .fc{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:76px;padding:8px 4px;border-radius:16px;background:var(--g1);border:1px solid var(--line);font-size:13px;font-weight:600;transition:transform .35s var(--spring),background .2s,border-color .2s,box-shadow .2s;text-align:center;line-height:1.2}
 .fc .tile{width:34px;height:34px;border-radius:11px}
 .fc .tile svg{width:18px;height:18px}
+.fc.lk{opacity:.42}
+.fc .lck{position:absolute;top:6px;left:6px;color:var(--mute)}
+.fc .lck svg{width:13px;height:13px}
 .fc .fst{position:absolute;top:6px;right:6px;color:#F59E0B}
 .fc .fst svg{width:13px;height:13px;fill:currentColor}
 .fc:active{transform:scale(.94)}
@@ -643,6 +646,7 @@ textarea{width:100%;min-height:110px;margin-top:10px;border-radius:14px;backgrou
 <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6"/></symbol>
 <symbol id="i-pen" viewBox="0 0 24 24"><path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5zM15 5l4 4"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
 <symbol id="i-star" viewBox="0 0 24 24"><path d="M11.53 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.01a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .29-.9l5.17-.76a2.12 2.12 0 0 0 1.6-1.16z"/></symbol>
 <symbol id="i-sort" viewBox="0 0 24 24"><path d="m21 16-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16"/></symbol>
 <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
@@ -1120,12 +1124,19 @@ $('fAmt').addEventListener('keydown',e=>{if(e.key=='Enter'){e.preventDefault();t
 $('toCat').onclick=toCats;
 
 const catOrder=t=>{const f=(S.favCats[t]||[]).filter(c=>S.cats[t].includes(c));return [...f,...S.cats[t].filter(c=>!f.includes(c))]};
+/* замочек: пока подключена старая таблица прошлого года, в операциях того года нельзя выбрать категорию,
+   для которой там нет столбца; с 1 января (операции нового года) замочки снимаются */
+const catLocked=(c,type=F.type,date=F.date)=>type=='exp'&&!!S.sync.url&&!!S.sync.old&&!!S.sync.oldYear&&String(date||'').slice(0,4)==String(S.sync.oldYear)&&(S.sync.oldLocked||[]).includes(c);
+const lockMsg=c=>`«${c}» нет в таблице ${S.sync.oldYear} — эта категория откроется 1 января ${+S.sync.oldYear+1}`;
 function drawFCats(){
   const t=F.type,fav=S.favCats[t]||[];
-  $('fCats').innerHTML=(S.cats[t]?catOrder(t):[]).map(c=>{const m=meta(t,c);return `<button class="fc" type="button" data-c="${esc(c)}" aria-pressed="${F.cat==c}" style="--c:${m.c}">${fav.includes(c)?`<span class="fst" aria-hidden="true">${ico('i-star')}</span>`:''}<span class="tile">${ico('c-'+m.i)}</span>${esc(c)}</button>`}).join('');
+  if(F.cat&&catLocked(F.cat)){F.cat=null;setTimeout(syncForm,0)}
+  $('fCats').innerHTML=(S.cats[t]?catOrder(t):[]).map(c=>{const m=meta(t,c);const lk=catLocked(c);return `<button class="fc${lk?' lk':''}" type="button" data-c="${esc(c)}" aria-pressed="${F.cat==c}"${lk?' aria-disabled="true"':''} style="--c:${m.c}">${lk?`<span class="lck" aria-hidden="true">${ico('i-lock')}</span>`:''}${fav.includes(c)?`<span class="fst" aria-hidden="true">${ico('i-star')}</span>`:''}<span class="tile">${ico('c-'+m.i)}</span>${esc(c)}</button>`}).join('');
 }
 $('fCats').addEventListener('click',e=>{
-  const b=e.target.closest('.fc');if(!b)return;F.cat=b.dataset.c;
+  const b=e.target.closest('.fc');if(!b)return;
+  if(catLocked(b.dataset.c)){shake(b);toast(lockMsg(b.dataset.c));return}
+  F.cat=b.dataset.c;
   $('fCats').querySelectorAll('.fc').forEach(x=>x.setAttribute('aria-pressed',x==b));syncForm();
   setTimeout(()=>{$('st3').scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'});
     if(matchMedia('(hover:hover) and (pointer:fine)').matches)$('fNote').focus({preventScroll:true})},180);
@@ -1138,6 +1149,7 @@ $('fCats').addEventListener('keydown',e=>{
 });
 
 function syncWhen(){
+  if($('fCats').children.length)drawFCats();
   $('fTime').value=F.time;$('dTxt').textContent=ruD(F.date);$('tTxt').textContent=F.time||'—:—';
   const y=new Date();y.setDate(y.getDate()-1);
   $('qWhen').querySelector('[data-q=now]').setAttribute('aria-pressed',F.date==todayS());
@@ -1163,6 +1175,7 @@ function shake(el){el.classList.remove('shake');void el.offsetWidth;el.classList
 function saveForm(){
   const v=r2(amtNum());
   if(!v){shake($('amtBox'));$('st1').scrollIntoView({behavior:'smooth',block:'start'});$('fAmt').focus();return}
+  if(F.cat&&catLocked(F.cat)){toast(lockMsg(F.cat));F.cat=null;drawFCats();syncForm();return}
   if(!F.cat&&F.type!='adj'){shake($('fCats'));$('st2').scrollIntoView({behavior:'smooth',block:'start'});return}
   const data={type:F.type,amount:F.type=='adj'&&F.neg?-v:v,cat:F.cat,note:F.note.trim(),date:F.date,time:F.time};
   let id;
@@ -1528,6 +1541,7 @@ async function syncNow(){
     Object.keys(sent).forEach(id=>{const it=S.items.find(i=>i.id==id);if(!it||it.upd==sent[id])delete S.sync.pend[id]});
     S.sync.dels=S.sync.dels.filter(id=>!dels.includes(id));
     Object.keys(starts).forEach(k=>{if(S.sync.spend[k]===starts[k])delete S.sync.spend[k]});
+    S.sync.old=!!res.old;S.sync.oldLocked=Array.isArray(res.oldLocked)?res.oldLocked.map(String):[];S.sync.oldYear=res.oldYear||0;
     merge(res);S.sync.last=Date.now();
     if(Array.isArray(res.oldSkip)&&res.oldSkip.length){const c=[...new Set(res.oldSkip.map(x=>x.cat))].join(', ');setTimeout(()=>toast('В старой таблице нет столбца «'+c+'» — эта трата записана только в таблицу 2027'),1500)}
     if(!first){const y=new Date();y.setDate(y.getDate()-1);const ys=isoD(y);announce(S.items.filter(i=>!had.has(i.id)&&i.by&&i.by!=S.me&&!i.sample&&i.date>=ys))}if(/^https:\/\//.test(res.sheetUrl||''))S.sync.sheetUrl=res.sheetUrl;

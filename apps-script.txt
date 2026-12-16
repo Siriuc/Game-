@@ -30,7 +30,7 @@ const INC_CATS = ['Доход', 'Зарплата', 'Подработка', 'К�
 const ADJ_CAT = 'Корректировка остатка';
 const TYPE_RU = { exp: 'Расход', inc: 'Доход', adj: 'Корректировка' };
 const CARRY_ROW = 15, OTHER_ROW = 18; // лист «Остатки»: перенос с прошлого года и остатки других лет
-const SCRIPT_V = '2027.4';             // версия скрипта: приложение и Claude видят, какая версия развёрнута
+const SCRIPT_V = '2027.6';             // версия скрипта: приложение и Claude видят, какая версия развёрнута
 const LAYOUT = '2027.2';              // версия раскладки листов: другая — листы перестраиваются
 const MONEY = '#,##0.00', EUR = '#,##0.00 "€"', EUR_Z = '#,##0.00 "€";-#,##0.00 "€";"–"', GRID = '#,##0.00;-#,##0.00;""';
 const CHECK = '"⚠ "#,##0.00 "€";"⚠ "-#,##0.00 "€";"✓ всё учтено"';
@@ -90,6 +90,7 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.a === 'pull') return locked_(function () { return pull_(); });
   if (p.a === 'summary') return locked_(function () { return summary_(); });
+  if (p.a === 'oldDiff') return locked_(function () { const ss = SpreadsheetApp.getActive(), R = readOps_(ss), m = p.m ? String(p.m).split(',').map(Number) : oldMonths_(); return { ok: true, v: SCRIPT_V, months: m, changes: oldPull_(R.ops, m, true).changes, oldLocked: oldLocked_() }; });
   if (p.a === 'ping') return locked_(function () { return { ok: true, v: SCRIPT_V, old: !!PropertiesService.getScriptProperties().getProperty(OLD_PROP) }; });
   return HtmlService.createHtmlOutput(
     '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">' +
@@ -105,6 +106,7 @@ function doPost(e) {
   catch (err) { return json_({ ok: false, error: 'неверный запрос' }); }
   return locked_(function () {
     if (b.a === 'sync') return sync_(b);
+    if (b.a === 'oldPull') return oldPullOn_();
     if (b.a === 'invite') return invite_(b);
     if (b.a === 'uninvite') return uninvite_(b);
     if (b.a === 'pull') return pull_();
@@ -125,6 +127,19 @@ function json_(o) {
 }
 
 /* ---------- синхронизация ---------- */
+/* старая таблица → приложение: принести разницу текущего месяца и включить это при каждой синхронизации */
+function oldPullOn_() {
+  const ss = SpreadsheetApp.getActive(), R = readOps_(ss);
+  if (!PropertiesService.getScriptProperties().getProperty(OLD_PROP)) return { ok: false, error: 'старая таблица не подключена' };
+  const got = oldPull_(R.ops, oldMonths_(), false);
+  if (got.changed) writeOps_(ss, got.ops, R.rest);
+  PropertiesService.getScriptProperties().setProperty('oldPull', '1');
+  const st = readStarts_(ss);
+  refresh_(ss, got.ops, st);
+  const out = pull_(ss, got.ops, st);
+  out.applied = got.changes;
+  return out;
+}
 function sync_(b) {
   const ss = SpreadsheetApp.getActive();
   ensure_(ss);
@@ -157,7 +172,13 @@ function sync_(b) {
   });
   if (dirty) writeOps_(ss, ops, R.rest);
   let oldSkip = [], oldErr = '';
-  try { oldSkip = oldWrite_(ops, oldKeys); } catch (e) { oldErr = String(e && e.message || e); console.log('старая таблица: ' + oldErr); }
+  try {
+    oldSkip = oldWrite_(ops, oldKeys);
+    if (PropertiesService.getScriptProperties().getProperty('oldPull') === '1') {
+      const got = oldPull_(ops, oldMonths_(), false);
+      if (got.changed) { ops = got.ops; writeOps_(ss, ops, R.rest); }
+    }
+  } catch (e) { oldErr = String(e && e.message || e); console.log('старая таблица: ' + oldErr); }
 
   const st = readStarts_(ss), bs = (b.starts && typeof b.starts === 'object') ? b.starts : {};
   let sd = false;
@@ -204,23 +225,23 @@ function oldSheet_(old, m, tz) {
   if (!sh) return null;
   const W = sh.getLastColumn(), H = Math.min(sh.getLastRow(), 45);
   if (W < 3 || H < 2) return null;
-  const head = sh.getRange(1, 1, 1, W).getValues()[0].map(normHead_), cats = {};
+  const grid = sh.getRange(1, 1, H, W).getValues(), head = grid[0].map(normHead_), cats = {}, names = {};
   let inc = 0;
   head.forEach(function (h, i) {
     if (i < 2 || !h) return;
     if (h === 'доход' || h === 'доходы') { if (!inc) inc = i + 1; return; }
     if (/^(итог|итого|день|дата|остаток)/.test(h)) return;
-    cats[h] = i + 1;
+    cats[h] = i + 1; names[i + 1] = String(grid[0][i]).trim();
   });
   const rows = {}, byDay = {};
-  sh.getRange(2, 1, H - 1, 1).getValues().forEach(function (r, i) {
+  grid.slice(1).forEach(function (r, i) {
     const iso = isoOf_(r[0], tz);
     if (!iso) return;
     if (!rows[iso]) rows[iso] = i + 2;
     const d = +iso.slice(8, 10);
     if (!byDay[d]) byDay[d] = i + 2;
   });
-  return { sh: sh, cats: cats, inc: inc, rows: rows, byDay: byDay };
+  return { sh: sh, m: m, grid: grid, cats: cats, names: names, inc: inc, rows: rows, byDay: byDay };
 }
 function oldCol_(L, cat) {
   if (cat === '#inc') return L.inc;
@@ -264,6 +285,72 @@ function oldWrite_(ops, keys) {
   });
   return skip;
 }
+/* месяцы прошлого года, которые сверяются со старой таблицей при каждой синхронизации: только текущий,
+   пока идёт прошлый год (в старой таблице есть листы с датами не того месяца — их не трогаем) */
+function oldMonths_() {
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone(), now = Utilities.formatDate(new Date(), tz, 'yyyy-MM');
+  return +now.slice(0, 4) === YEAR - 1 ? [+now.slice(5, 7) - 1] : [];
+}
+function oldLocked_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('oldLocked') || '[]'); } catch (e) { return []; }
+}
+/* старая таблица → приложение: в каждой клетке дня должно быть столько же, сколько трат в приложении.
+   Больше — добавляется трата «вписано в таблице 2026», меньше — уменьшаются последние траты этой клетки.
+   dry: только посчитать разницу */
+function oldPull_(ops, months, dry) {
+  const res = { ops: ops, changed: false, changes: [] };
+  const id = PropertiesService.getScriptProperties().getProperty(OLD_PROP);
+  if (!id || !months.length) return res;
+  const old = SpreadsheetApp.openById(id), tz = old.getSpreadsheetTimeZone(), now = Date.now();
+  const known = {};
+  ops.forEach(function (o) { if (o.type === 'exp') known[o.cat] = 1; });
+  BASE.forEach(function (c) { known[c] = 1; });
+  let n = 0;
+  months.forEach(function (m) {
+    const l = oldSheet_(old, m, tz);
+    if (!l) return;
+    const colCat = {}, catCol = {}, locked = [];
+    Object.keys(known).forEach(function (c) { const k = oldCol_(l, c); catCol[c] = k; if (k) { if (!colCat[k] || c === l.names[k]) colCat[k] = c; } else locked.push(c); });
+    if (m === oldMonths_()[0] || !PropertiesService.getScriptProperties().getProperty('oldLocked')) PropertiesService.getScriptProperties().setProperty('oldLocked', JSON.stringify(locked.sort()));
+    const cols = Object.keys(l.cats).map(function (h) { return l.cats[h]; });
+    if (l.inc) cols.push(l.inc);
+    l.grid.slice(1).forEach(function (r) {
+      const date = isoOf_(r[0], tz);
+      if (!date || +date.slice(0, 4) !== YEAR - 1 || +date.slice(5, 7) - 1 !== m) return; // строка не этого месяца
+      cols.forEach(function (c) {
+        const raw = r[c - 1];
+        if (raw !== '' && raw !== null && typeof raw !== 'number') return; // текст в клетке — не трогаем
+        const want = raw === '' || raw === null ? 0 : round_(raw), inc = c === l.inc;
+        if (want < 0) return;
+        const mine = function (x) {
+          if (x.date !== date || x.type !== (inc ? 'inc' : 'exp')) return false;
+          if (inc) return true;
+          if (!(x.cat in catCol)) catCol[x.cat] = oldCol_(l, x.cat);
+          return catCol[x.cat] === c;
+        };
+        const have = round_(res.ops.filter(mine).reduce(function (s, x) { return s + x.amount; }, 0)), delta = round_(want - have);
+        if (!delta) return;
+        const cat = inc ? 'Доход' : (colCat[c] || l.names[c]);
+        res.changes.push({ date: date, cat: cat, table: want, app: have });
+        if (dry) return;
+        res.changed = true;
+        if (delta > 0) {
+          res.ops.push({ id: 'o' + now.toString(36) + (n++), date: date, time: '', type: inc ? 'inc' : 'exp', cat: cat, amount: delta, note: 'вписано в таблице ' + (YEAR - 1), by: 'Таблица', upd: now });
+          return;
+        }
+        let left = -delta;
+        const gone = {};
+        res.ops.filter(mine).sort(function (a, b) { return b.upd - a.upd; }).forEach(function (x) {
+          if (left <= 0) return;
+          if (x.amount <= left + 1e-9) { gone[x.id] = 1; left = round_(left - x.amount); }
+          else { x.amount = round_(x.amount - left); x.upd = now; left = 0; }
+        });
+        res.ops = res.ops.filter(function (x) { return !gone[x.id]; });
+      });
+    });
+  });
+  return res;
+}
 function connectOld() {
   const ui = SpreadsheetApp.getUi();
   const r = ui.prompt('Старая таблица ' + (YEAR - 1),
@@ -289,7 +376,10 @@ function connectOld_(id) {
   const written = ops.filter(function (o) { return !/^g\d+$/.test(o.id) && o.type !== 'adj' && String(o.date).slice(0, 4) === String(YEAR - 1); }).length;
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
-  try { return { written: written, skip: oldWrite_(ops, keys) }; } finally { lock.releaseLock(); }
+  try {
+    const skip = oldWrite_(ops, keys), diff = oldPull_(ops, oldMonths_(), true);
+    return { written: written, skip: skip, diff: diff.changes.length };
+  } finally { lock.releaseLock(); }
 }
 function disconnectOld() {
   PropertiesService.getScriptProperties().deleteProperty(OLD_PROP);
@@ -305,7 +395,7 @@ function pull_(ss, ops, st) {
     if (R.dirty) writeOps_(ss, ops, R.rest);
   }
   return {
-    ok: true, v: SCRIPT_V, old: !!PropertiesService.getScriptProperties().getProperty(OLD_PROP),
+    ok: true, v: SCRIPT_V, old: !!PropertiesService.getScriptProperties().getProperty(OLD_PROP), oldLocked: oldLocked_(), oldYear: YEAR - 1,
     items: ops.map(function (o) {
       return { id: o.id, date: o.date, time: o.time, type: o.type, cat: o.cat, amount: o.amount, note: o.note, by: o.by, upd: o.upd };
     }),
