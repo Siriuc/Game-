@@ -48,8 +48,8 @@ span.t,span.m{display:block}
 #coinFx{position:fixed;inset:0;z-index:72;pointer-events:none;overflow:hidden}
 .rc{position:absolute;left:0;top:0;width:var(--s);height:var(--s);margin:calc(var(--s)/-2) 0 0 calc(var(--s)/-2);border-radius:50%;display:grid;place-items:center;font:800 calc(var(--s)*.47)/1 -apple-system,system-ui,sans-serif;color:#8a5a00;background:radial-gradient(circle at 32% 28%,#fff8cf 0 7%,#ffdc55 20%,#f5b400 58%,#c98a00 100%);box-shadow:inset 0 0 0 calc(var(--s)*.065) #e5a400,inset 0 0 0 calc(var(--s)*.09) #ffe27a,0 8px 20px rgba(245,180,0,.35);text-shadow:0 1px 0 #ffeaa6;will-change:transform;backface-visibility:visible}
 .rc.inc{color:#0b5a3c;background:radial-gradient(circle at 32% 28%,#eafff4 0 7%,#7ff0c0 20%,#10b981 58%,#0a7d58 100%);box-shadow:inset 0 0 0 calc(var(--s)*.065) #0d9b6c,inset 0 0 0 calc(var(--s)*.09) #9ff5d2,0 8px 20px rgba(16,185,129,.35);text-shadow:0 1px 0 #c8ffe6}
-#coinVid{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:0;transition:opacity .45s}
-#coinVid.on{opacity:1;transition:opacity .12s}
+#coinBg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+#coinBg .ec{position:absolute;left:0;top:0;will-change:transform;backface-visibility:visible}
 #snow{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;--sn:255,255,255}
 .lt:not(.hasbg) #snow{--sn:140,160,190}
 #snow .sf{position:absolute;left:0;top:0;will-change:transform}
@@ -425,7 +425,7 @@ textarea{width:100%;min-height:110px;margin-top:10px;border-radius:14px;backgrou
 </style>
 </head>
 <body>
-<div id="bgl" aria-hidden="true"></div><div id="bgd" aria-hidden="true"></div><div id="snow" aria-hidden="true"></div><canvas id="coinVid" aria-hidden="true"></canvas>
+<div id="bgl" aria-hidden="true"></div><div id="bgd" aria-hidden="true"></div><div id="snow" aria-hidden="true"></div><div id="coinBg" aria-hidden="true"></div>
 <div class="wrap">
   <div class="top">
     <button class="ib" id="mPrev" aria-label="Предыдущий месяц"><svg class="i"><use href="#i-left"/></svg></button>
@@ -1249,49 +1249,30 @@ function coinSound(){ /* вызывается прямо из нажатия —
   tone(A,1975,.42,.45,.22);tone(A,2637,.47,.7,.18);tone(A,3951,.47,.35,.06);
   tone(A,1319,1.28,.16,.16,'triangle');tone(A,1760,1.31,.22,.1);
 }
-/* монеты-евро из видео: падают на заднем фоне, позади карточек (5 с) + звук coins.mp3.
-   Видео без прозрачности (H.264 — иначе iPhone не играет), поэтому кадр сложен из двух половин:
-   сверху цвет, снизу маска прозрачности; WebGL собирает из них монеты без фона. */
-let coinBuf=null,cv=null;
+/* монеты-евро: вырезаны из видео картинками; падают на заднем фоне, позади карточек (~3 с) + звук coins.mp3.
+   Двигаются только transform — телефон рисует это видеокартой, без подёргиваний. */
+let coinBuf=null;const COIN_N=8,coinImgs=[];
 function coinMp3(at){const A=audioCtx();if(!A||!coinBuf)return;const s=A.createBufferSource(),g=A.createGain();g.gain.value=.9;s.buffer=coinBuf;s.connect(g);g.connect(A.destination);s.start(A.currentTime+at)}
-function coinPrep(){ /* один раз, из первого касания: звук и видео загружаются заранее */
+function coinPrep(){ /* один раз, из первого касания: звук и картинки загружаются заранее */
   if(coinPrep.done)return;coinPrep.done=1;
   const A=audioCtx()||(()=>{try{return audio=audio||new (window.AudioContext||window.webkitAudioContext)()}catch(e){return null}})();
   if(A)fetch('fx/coins.mp3').then(r=>r.arrayBuffer()).then(b=>A.decodeAudioData(b,x=>coinBuf=x,()=>{})).catch(()=>{});
-  if(reduce)return;
-  try{
-    const c=$('coinVid'),gl=c.getContext('webgl',{premultipliedAlpha:true,alpha:true,antialias:false});if(!gl)return;
-    const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o},pr=gl.createProgram();
-    gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;uniform vec4 m;varying vec2 u;void main(){u=m.xy+vec2(p.x*.5+.5,.5-p.y*.5)*m.zw;gl_Position=vec4(p,0,1);}'));
-    gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec2 u;uniform sampler2D t;void main(){if(u.x<0.||u.x>1.||u.y<0.||u.y>1.){gl_FragColor=vec4(0);return;}vec3 c=texture2D(t,vec2(u.x,u.y*.5)).rgb;float a=texture2D(t,vec2(u.x,.5+u.y*.5)).r;a=smoothstep(.04,.96,a)*smoothstep(1.,.8,u.y);gl_FragColor=vec4(c*a,a);}'));
-    gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return;gl.useProgram(pr);
-    const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-    const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-    const tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);
-    [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE));
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    const v=document.createElement('video');v.muted=true;v.defaultMuted=true;v.playsInline=true;v.setAttribute('playsinline','');v.setAttribute('muted','');v.preload='auto';
-    v.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;z-index:-1';document.body.append(v);
-    cv={gl,c,v,m:gl.getUniformLocation(pr,'m'),ok:false};
-    v.addEventListener('loadeddata',()=>cv.ok=true);
-    fetch('fx/coins.mp4').then(r=>r.ok?r.blob():Promise.reject()).then(bl=>{v.src=URL.createObjectURL(bl);v.load()}).catch(()=>{cv=null});
-  }catch(e){cv=null}
+  for(let k=0;k<COIN_N;k++){const im=new Image();im.decoding='async';im.src='fx/e'+k+'.webp';(im.decode?im.decode():Promise.resolve()).then(()=>coinImgs[k]=im).catch(()=>{})}
 }
 addEventListener('pointerdown',coinPrep,{once:true,capture:true});
-function coinVidReady(){return !!(cv&&cv.ok&&!reduce)}
+function coinVidReady(){return !reduce&&coinImgs.filter(Boolean).length>=4}
 function coinVidPlay(){
-  const {gl,c,v,m}=cv,dpr=Math.min(1.5,devicePixelRatio||1),W=innerWidth,H=innerHeight;
-  c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);gl.viewport(0,0,c.width,c.height);
-  /* кадр монет (1.28:1) — на верхние ~78% экрана, по центру; внизу монеты плавно тают */
-  let hf=H*.78,wf=hf*1.28;if(wf<W){wf=W;hf=W/1.28}
-  gl.uniform4f(m,.5-.5*W/wf,0,W/wf,H/hf);
-  cv.gen=(cv.gen||0)+1;const gen=cv.gen;v.currentTime=0;
-  const rvfc=typeof v.requestVideoFrameCallback=='function';
-  const draw=()=>{if(gen!=cv.gen)return;
-    if(v.readyState>=2){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,v);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
-    if(!v.ended&&!v.paused){if(rvfc)v.requestVideoFrameCallback(draw);else requestAnimationFrame(draw)}else c.classList.remove('on')};
-  v.onended=()=>{if(gen==cv.gen)c.classList.remove('on')};
-  return v.play().then(()=>{c.classList.add('on');draw()});
+  const box=$('coinBg'),W=innerWidth,H=innerHeight,ims=coinImgs.filter(Boolean),n=Math.round(Math.min(44,Math.max(30,W*H/11000)));
+  box.textContent='';let left=n;
+  for(let i=0;i<n;i++){
+    const s=Math.round(30+Math.random()*20),x0=W*(.04+Math.random()*.92)-s/2,x1=x0+(Math.random()-.5)*90,y0=-s-20-Math.random()*60,y1=H+20;
+    const t=Math.round(Math.random()*1100+(i/n)*250),d=Math.round(1150+Math.random()*550),rz0=Math.random()*360,rz1=rz0+(Math.random()-.5)*300;
+    const ax=Math.random()<.5?'X':'Y',fl=(Math.random()<.5?-1:1)*(25+Math.random()*30),wb=2+Math.floor(Math.random()*3);
+    const el=ims[i%ims.length].cloneNode();el.className='ec';el.style.width=el.style.height=s+'px';box.append(el);
+    const K=[];for(let k=0;k<=10;k++){const q=k/10,e=q*.25+q*q*.75;K.push({transform:`translate3d(${(x0+(x1-x0)*q).toFixed(1)}px,${(y0+(y1-y0)*e).toFixed(1)}px,0) rotate(${(rz0+(rz1-rz0)*q).toFixed(1)}deg) rotate${ax}(${(fl*Math.sin(q*Math.PI*wb)).toFixed(1)}deg)`,opacity:q>.85?(1-q)/.15:1})}
+    el.animate(K,{duration:d,delay:t,easing:'linear',fill:'both'}).onfinish=()=>{el.remove();if(--left==0)box.textContent=''};
+  }
+  return Promise.resolve();
 }
 /* дождь из монет (запасной, если видео недоступно): ~10 монет сверху за 3–4 секунды проваливаются за низ экрана */
 function rainPlan(amount){
