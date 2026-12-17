@@ -183,6 +183,7 @@ button.stat:active{transform:scale(.97)}
 .cchip.all{padding-left:12px}
 .note{display:flex;align-items:center;gap:10px;margin:12px 4px 0;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--ind) 12%,transparent);border:1px solid color-mix(in srgb,var(--ind) 30%,transparent);font-size:13px}
 .note span{flex:1}
+#instNote{margin:0 4px 12px;background:color-mix(in srgb,var(--ind) 22%,var(--card));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .note button{font-weight:600;height:36px;padding:0 12px;border-radius:10px;background:color-mix(in srgb,var(--ind) 28%,transparent);white-space:nowrap}
 .day{margin-top:12px}
 .dayH{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 4px;color:var(--mute);font-size:13px;font-weight:600}
@@ -431,6 +432,7 @@ textarea{width:100%;min-height:110px;margin-top:10px;border-radius:14px;backgrou
     <button class="ib" id="openSet" aria-label="Настройки"><svg class="i"><use href="#i-sliders"/></svg></button>
   </div>
 
+  <div class="note" id="instNote" hidden><span>Таблица подключена. На iPhone теперь «Поделиться» → «На экран „Домой“» прямо с этой страницы. Если иконка уже стоит, откройте её → «Настройки» → «Google Таблица» и вставьте ссылку из письма.</span><button id="instOk">Понятно</button></div>
   <div class="grid">
     <div class="side">
       <section class="card bal">
@@ -589,17 +591,19 @@ textarea{width:100%;min-height:110px;margin-top:10px;border-radius:14px;backgrou
       </div>
       <div class="btns" id="syncOn" hidden><button class="btn sec" id="syncNowBtn"><svg class="i"><use href="#i-sync"/></svg>Синхронизировать</button><button class="btn sec" id="syncOff">Отключить</button></div>
       <div id="syncSetup">
-        <h3>Подключение — один раз, удобнее на компьютере</h3>
+        <h3>Подключить таблицу</h3>
+        <div class="addc"><input class="txt" id="syncUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ссылка из письма или адрес …/exec" aria-label="Ссылка-приглашение или адрес веб-приложения"><button class="btn pri" id="syncConnect" style="height:50px">Подключить</button></div>
+        <p class="hint">Пригласили в семью? В письме-приглашении зажмите кнопку «Открыть „Мои траты“» → «Скопировать ссылку» и вставьте её сюда — имя подставится само. Подойдёт и адрес таблицы …/exec, если его прислали.</p>
+        <h3>Своя новая таблица — один раз, удобнее на компьютере</h3>
         <ol class="steps">
           <li>Откройте <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> — создастся пустая Google Таблица.</li>
           <li>В ней: «Расширения» → «Apps Script». Удалите всё, вставьте код скрипта (кнопка ниже) и сохраните.</li>
           <li>Вверху выберите функцию <b>setup</b> → «Выполнить» и разрешите доступ («Дополнительно» → «Перейти на страницу…»). Появятся листы «Январь»…«Декабрь» 2027, «Итоги года» и другие.</li>
           <li>«Развертывание» → «Новое развертывание» → «Веб-приложение». Запуск от имени: «Я», доступ: «Все». Скопируйте URL веб-приложения.</li>
-          <li>Вставьте его сюда и нажмите «Подключить».</li>
+          <li>Вставьте его в поле вверху раздела и нажмите «Подключить».</li>
         </ol>
         <div class="btns"><button class="btn sec" id="copyScript"><svg class="i"><use href="#i-copy"/></svg>Скопировать код скрипта</button></div>
         <textarea id="scriptOut" readonly hidden aria-label="Код скрипта"></textarea>
-        <div class="addc"><input class="txt" id="syncUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" aria-label="Адрес веб-приложения"><button class="btn pri" id="syncConnect" style="height:50px">Подключить</button></div>
       </div>
       <p class="hint">Все операции пишутся на лист «Операции», а листы «Январь»…«Декабрь» считаются из него формулами — как ваша таблица 2026, плюс колонка «Другое». Можно вписывать суммы и прямо в листы месяцев — приложение их подхватит.</p>
       <p class="hint" id="xlsxHint">«Скачать Excel 2027» — та же таблица файлом Excel. Пока Google Таблица не подключена, файл пустой; после подключения скачивается со всеми записями.</p>
@@ -1651,6 +1655,19 @@ $('bgDim').oninput=e=>{S.bg.dim=+e.target.value;bgVars();$('bgDimV').textContent
 
 /* ---------- синхронизация с Google Таблицей (через Apps Script) ---------- */
 const isScriptUrl=u=>/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/?#]+|macros)\/s\/[\w-]+\/exec(?:$|[?#])/.test(u)||/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/\S*$/.test(u);
+/* ссылка-приглашение «…?connect=<адрес>&me=<имя>» (в т. ч. обёрнутая почтой: google.com/url?q=…) или сам адрес …/exec */
+function parseJoin(text){
+  let s=String(text||'').trim();
+  for(let k=0;k<4&&s;k++){
+    const m=/https?:\/\/\S+/.exec(s);if(!m)return null;s=m[0].replace(/[»"'>)\].,;]+$/,'');
+    let u;try{u=new URL(s)}catch(e){return null}
+    const c=(u.searchParams.get('connect')||'').trim().split(/[?#]/)[0];
+    if(c)return isScriptUrl(c)?{url:c,me:(u.searchParams.get('me')||'').trim().slice(0,20)}:null;
+    if(isScriptUrl(u.origin+u.pathname))return{url:u.origin+u.pathname,me:''};
+    s=u.searchParams.get('q')||u.searchParams.get('url')||u.searchParams.get('u')||'';
+  }
+  return null;
+}
 function touch(it){it.upd=Date.now();if(S.sync.url&&!it.sample){S.sync.pend[it.id]=1;S.sync.dels=S.sync.dels.filter(x=>x!=it.id);queueSync()}}
 function markDel(it){if(S.sync.url&&!it.sample){delete S.sync.pend[it.id];if(!S.sync.dels.includes(it.id))S.sync.dels.push(it.id);queueSync()}}
 function markStart(k){if(S.sync.url){S.sync.spend[k]=S.starts[k]??null;queueSync()}}
@@ -1746,10 +1763,11 @@ $('xlsx2027').onclick=async e=>{
   try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=XLSX_ASCII;document.body.append(a);a.click();a.remove()}catch(err){toast('Не удалось скачать файл')}
 };
 $('syncConnect').onclick=()=>{
-  const u=$('syncUrl').value.trim();
-  if(!isScriptUrl(u)){shake($('syncUrl'));toast('Нужна ссылка вида https://script.google.com/macros/s/…/exec');return}
-  S.sync.url=u.split(/[?#]/)[0];S.sync.pend={};S.items.filter(i=>!i.sample).forEach(i=>S.sync.pend[i.id]=1);S.sync.dels=[];S.sync.spend={...S.starts};
-  save();drawSync('busy');drawFamily();syncNow();
+  const j=parseJoin($('syncUrl').value);
+  if(!j){shake($('syncUrl'));toast('Вставьте ссылку из письма-приглашения или адрес вида https://script.google.com/macros/s/…/exec');return}
+  S.sync.url=j.url;S.sync.pend={};S.items=S.items.filter(i=>!i.sample);S.items.forEach(i=>S.sync.pend[i.id]=1);S.sync.dels=[];S.sync.spend={...S.starts};
+  if(j.me&&!S.me)S.me=j.me;
+  selDay=defaultDay(month);save();drawSync('busy');drawFamily();render();syncNow();
 };
 $('syncNowBtn').onclick=()=>syncNow();
 $('syncOff').onclick=()=>{const old=clone(S.sync);S.sync={url:'',sheetUrl:'',last:0,pend:{},dels:[],spend:{}};S.items.forEach(i=>delete i.syn);save();drawSync();drawFamily();render();toast('Google Таблица отключена',()=>{S.sync=old;drawSync();drawFamily()})};
@@ -1830,7 +1848,7 @@ function drawFamily(){
   $('famList').innerHTML=S.family.length?S.family.map((p,i)=>`<div class="person"><span class="av" data-av="${esc(p.name||p.email||'')}"></span><span>${esc(p.name||'Без имени')}<br><small>${esc(p.email||'почта не указана')}</small></span><button class="ia del" data-unfam="${i}" aria-label="Убрать ${esc(p.name||p.email)}">${ico('i-x')}</button></div>`).join(''):'<p class="hint">Пока только вы.</p>';
   $('famList').querySelectorAll('[data-av]').forEach(e=>avatar(e,e.dataset.av));
   const on=!!S.sync.url;['famAdd','famName','famEmail'].forEach(id=>$(id).disabled=!on);
-  $('famNote').textContent=on?'Ей придёт письмо со ссылкой. Пусть откроет её на iPhone в Safari: приложение само подключится к вашей общей таблице, останется нажать «Поделиться» → «На экран „Домой“».':'Сначала подключите Google Таблицу (раздел выше): она станет общей для семьи, и приглашение уйдёт на почту.';
+  $('famNote').textContent=on?'Ей придёт письмо со ссылкой. Пусть откроет её на iPhone в Safari и прямо с этой страницы нажмёт «Поделиться» → «На экран „Домой“». Если приложение у неё уже стоит — пусть откроет в нём «Настройки» → «Google Таблица» и вставит ссылку из письма.':'Сначала подключите Google Таблицу (раздел выше): она станет общей для семьи, и приглашение уйдёт на почту.';
 }
 $('meName').addEventListener('change',e=>{const old=S.me;S.me=e.target.value.trim().slice(0,20);
   if(old&&old!=S.me&&S.avatars[old]){S.avatars[S.me]=S.avatars[old];delete S.avatars[old];S.sync.avPend=true;queueSync()}save();drawMe()});
@@ -1976,6 +1994,10 @@ $('csvIn').onchange=async e=>{
     const me=(q.get('me')||'').trim().slice(0,20);if(me&&!S.me)S.me=me;
     selDay=defaultDay(month);save();setTimeout(()=>toast('Подключаюсь к общей таблице…'),300);
   }
+  /* в Safari ссылка подключает только Safari: у иконки на экране «Домой» своя память — подскажем, как быть */
+  const app=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+  if(u&&isScriptUrl(u)&&!app)$('instNote').hidden=false;
+  $('instOk').onclick=()=>$('instNote').hidden=true;
 }
 let lastDay=todayS();
 document.addEventListener('visibilitychange',()=>{
