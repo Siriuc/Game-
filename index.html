@@ -57,7 +57,7 @@ span.t,span.m{display:block}
 #snow .sf i.b{background:radial-gradient(circle,rgba(var(--sn),.55) 0 25%,rgba(var(--sn),.18) 50%,rgba(var(--sn),0) 70%)}
 #snow .sf i.x{border-radius:0;background:none;-webkit-mask:var(--flake) center/contain no-repeat;mask:var(--flake) center/contain no-repeat;background-color:rgba(var(--sn),.95)}
 .genie{position:fixed;inset:0;pointer-events:none}
-.gband{position:fixed;left:0;top:0;overflow:hidden;transform-origin:0 0;will-change:transform;backface-visibility:hidden}
+.gband{position:fixed;left:0;top:0;overflow:hidden;contain:layout paint;transform-origin:0 0;will-change:transform;backface-visibility:hidden}
 .gband,.gband *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 /* фон */
 #bgl,#bgd{position:fixed;inset:0;z-index:0;pointer-events:none;display:none}
@@ -1230,7 +1230,7 @@ function saveForm(){
   };
   if(fly){
     const g=genie(sh,fab);hideSheet(sh);
-    g.then(()=>{try{fab.animate([{scale:'1'},{scale:'1.14'},{scale:'.96'},{scale:'1'}],{duration:420,easing:'ease-out'})}catch(e){}after()});
+    g.then(()=>{try{fab.animate([{scale:'1'},{scale:'1.14'},{scale:'.96'},{scale:'1'}],{duration:300,easing:'ease-out'})}catch(e){}after()});
   }else{hideSheet(sh);setTimeout(after,reduce?0:180)}
 }
 /* ---------- монетка: «дзынь» и в корзину ---------- */
@@ -1262,8 +1262,8 @@ function coinPrep(){ /* один раз, из первого касания: з�
   try{
     const c=$('coinVid'),gl=c.getContext('webgl',{premultipliedAlpha:true,alpha:true,antialias:false});if(!gl)return;
     const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o},pr=gl.createProgram();
-    gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;uniform vec4 m;varying vec2 u;void main(){u=m.xy+(p*.5+.5)*m.zw;u.y=1.-u.y;gl_Position=vec4(p,0,1);}'));
-    gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec2 u;uniform sampler2D t;void main(){if(u.x<0.||u.x>1.||u.y<0.||u.y>1.){gl_FragColor=vec4(0);return;}vec3 c=texture2D(t,vec2(u.x,u.y*.5)).rgb;float a=texture2D(t,vec2(u.x,.5+u.y*.5)).r;a=smoothstep(.04,.96,a);gl_FragColor=vec4(c*a,a);}'));
+    gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;uniform vec4 m;varying vec2 u;void main(){u=m.xy+vec2(p.x*.5+.5,.5-p.y*.5)*m.zw;gl_Position=vec4(p,0,1);}'));
+    gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec2 u;uniform sampler2D t;void main(){if(u.x<0.||u.x>1.||u.y<0.||u.y>1.){gl_FragColor=vec4(0);return;}vec3 c=texture2D(t,vec2(u.x,u.y*.5)).rgb;float a=texture2D(t,vec2(u.x,.5+u.y*.5)).r;a=smoothstep(.04,.96,a)*smoothstep(1.,.8,u.y);gl_FragColor=vec4(c*a,a);}'));
     gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return;gl.useProgram(pr);
     const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
     const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
@@ -1271,7 +1271,7 @@ function coinPrep(){ /* один раз, из первого касания: з�
     [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE));
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     const v=document.createElement('video');v.muted=true;v.defaultMuted=true;v.playsInline=true;v.setAttribute('playsinline','');v.setAttribute('muted','');v.preload='auto';
-    v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';document.body.append(v);
+    v.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;z-index:-1';document.body.append(v);
     cv={gl,c,v,m:gl.getUniformLocation(pr,'m'),ok:false};
     v.addEventListener('loadeddata',()=>cv.ok=true);
     fetch('fx/coins.mp4').then(r=>r.ok?r.blob():Promise.reject()).then(bl=>{v.src=URL.createObjectURL(bl);v.load()}).catch(()=>{cv=null});
@@ -1280,13 +1280,17 @@ function coinPrep(){ /* один раз, из первого касания: з�
 addEventListener('pointerdown',coinPrep,{once:true,capture:true});
 function coinVidReady(){return !!(cv&&cv.ok&&!reduce)}
 function coinVidPlay(){
-  const {gl,c,v,m}=cv,dpr=Math.min(2,devicePixelRatio||1),W=innerWidth,H=innerHeight;
+  const {gl,c,v,m}=cv,dpr=Math.min(1.5,devicePixelRatio||1),W=innerWidth,H=innerHeight;
   c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);gl.viewport(0,0,c.width,c.height);
-  /* кадр монет 640×500 растягиваем «на весь экран с обрезкой» — монеты летят сверху до низа */
-  const fa=640/500,sa=W/H,mw=sa<fa?sa/fa:1,mh=sa<fa?1:fa/sa;gl.uniform4f(m,(1-mw)/2,(1-mh)/2,mw,mh);
-  cancelAnimationFrame(cv.raf);v.currentTime=0;
-  const draw=()=>{if(v.readyState>=2){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,v);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
-    if(!v.ended&&!v.paused)cv.raf=requestAnimationFrame(draw);else{c.classList.remove('on')}};
+  /* кадр монет (1.28:1) — на верхние ~78% экрана, по центру; внизу монеты плавно тают */
+  let hf=H*.78,wf=hf*1.28;if(wf<W){wf=W;hf=W/1.28}
+  gl.uniform4f(m,.5-.5*W/wf,0,W/wf,H/hf);
+  cv.gen=(cv.gen||0)+1;const gen=cv.gen;v.currentTime=0;
+  const rvfc=typeof v.requestVideoFrameCallback=='function';
+  const draw=()=>{if(gen!=cv.gen)return;
+    if(v.readyState>=2){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,v);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+    if(!v.ended&&!v.paused){if(rvfc)v.requestVideoFrameCallback(draw);else requestAnimationFrame(draw)}else c.classList.remove('on')};
+  v.onended=()=>{if(gen==cv.gen)c.classList.remove('on')};
   return v.play().then(()=>{c.classList.add('on');draw()});
 }
 /* дождь из монет (запасной, если видео недоступно): ~10 монет сверху за 3–4 секунды проваливаются за низ экрана */
@@ -1314,7 +1318,7 @@ function coinRain(type,plan){
   });
 }
 /* «джинн» как в macOS: шторка затягивается воронкой в кнопку «+» (полосы-копии шторки, каждая — трапеция) */
-const GENIE_MS=720;
+const GENIE_MS=420;
 function quadM(w,h,x0,y0,x1,y1,x2,y2,x3,y3){ /* прямоугольник w×h → четырёхугольник: лв, пв, пн, лн */
   const dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3,dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3;let g=0,k=0;
   if(Math.abs(dx3)>1e-7||Math.abs(dy3)>1e-7){const den=dx1*dy2-dx2*dy1||1e-9;g=(dx3*dy2-dx2*dy3)/den;k=(dx1*dy3-dx3*dy1)/den}
@@ -1325,7 +1329,7 @@ function genie(sh,target,dur=GENIE_MS){
   return new Promise(done=>{
     const r=sh.getBoundingClientRect(),t=target.getBoundingClientRect();
     if(reduce||r.height<60||r.width<60||!t.width){done();return}
-    const x0=r.left,y0=r.top,w=r.width,h=r.height,N=Math.max(12,Math.min(20,Math.round(h/42))),bh=h/N;
+    const x0=r.left,y0=r.top,w=r.width,h=r.height,N=Math.max(8,Math.min(12,Math.round(h/70))),bh=h/N;
     const tx=t.left+t.width/2,ty=t.top+t.height/2,tw=Math.min(t.width/2,24),Pt=Math.max(60,ty-y0);
     const all=sh.querySelectorAll('*'),scr=[],vals=[];
     all.forEach((e,j)=>{if(e.scrollTop||e.scrollLeft)scr.push([j,e.scrollTop,e.scrollLeft]);if(e.tagName=='INPUT'||e.tagName=='TEXTAREA')vals.push([j,e.value])});
