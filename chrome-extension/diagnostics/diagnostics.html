@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Почему тормозит Chrome — Чистый браузер</title>
+<link rel="stylesheet" href="diagnostics.css">
+</head>
+<body>
+<main>
+  <h1>Почему тормозит Chrome</h1>
+  <p class="lead">Расширение проверяет вкладки, память, процессор и другие расширения. Ничего не меняется,
+    пока вы не отметите пункты и не нажмёте «Исправить выбранное».</p>
+
+  <section id="summary" class="cards"></section>
+
+  <h2>Что нашлось</h2>
+  <p class="muted">Галочки уже стоят там, где исправление безопасно. Снимите те, что не хотите трогать.</p>
+  <form id="fixes"></form>
+  <div class="actions">
+    <button id="apply" type="button">Исправить выбранное</button>
+    <button id="rescan" type="button" class="secondary">Проверить заново</button>
+  </div>
+  <ul id="log"></ul>
+
+  <h2>Что проверить вручную</h2>
+  <p class="muted">Эти настройки расширение прочитать не может. Кнопка открывает нужную страницу Chrome.</p>
+  <ul class="manual">
+    <li><b>Экономия памяти.</b> Включите «Энергосбережение» и «Экономия памяти»: Chrome сам усыпляет давно не открытые вкладки.
+      <button data-open="chrome://settings/performance" class="link">Открыть</button></li>
+    <li><b>Аппаратное ускорение.</b> Должно быть включено («Использовать графическое ускорение»). Если Chrome тормозит именно на видео — попробуйте выключить и перезапустить.
+      <button data-open="chrome://settings/system" class="link">Открыть</button></li>
+    <li><b>Кто ест память прямо сейчас.</b> Нажмите <kbd>Shift</kbd>+<kbd>Esc</kbd> в Chrome (на Mac: меню «Окно» → «Диспетчер задач») и отсортируйте по «Объём памяти».</li>
+    <li><b>Обновление Chrome.</b> Старая версия часто медленнее и с ошибками.
+      <button data-open="chrome://settings/help" class="link">Открыть</button></li>
+    <li><b>Вредоносные программы и настройки.</b> «Сбросить настройки» возвращает стартовую страницу и поиск, не трогая закладки и пароли.
+      <button data-open="chrome://settings/reset" class="link">Открыть</button></li>
+  </ul>
+</main>
+<script src="diagnostics.js"></script>
+</body>
+</html>

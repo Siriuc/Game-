@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "Чистый браузер",
+  "version": "1.0.0",
+  "description": "Блокирует рекламу (сайты, YouTube, Telegram Web), отказывается от cookie и помогает найти, почему тормозит Chrome.",
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_popup": "popup/popup.html", "default_icon": { "16": "icons/16.png", "48": "icons/48.png" } },
+  "background": { "service_worker": "background.js" },
+  "permissions": [
+    "declarativeNetRequest",
+    "storage",
+    "tabs",
+    "management",
+    "browsingData",
+    "history",
+    "system.memory",
+    "system.cpu"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "ads", "enabled": true, "path": "rules/ads.json" }]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "css": ["content/cosmetic.css"],
+      "js": ["content/common.js", "content/cosmetic.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content/common.js", "content/cookies.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "css": ["content/youtube.css"],
+      "js": ["content/common.js", "content/youtube.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://web.telegram.org/*"],
+      "css": ["content/telegram.css"],
+      "js": ["content/common.js", "content/telegram.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

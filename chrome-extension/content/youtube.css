@@ -1,0 +1,26 @@
+/* YouTube: рекламные карточки, баннеры, блоки рядом с видео. */
+html[data-cb-youtube] ytd-ad-slot-renderer,
+html[data-cb-youtube] ytd-in-feed-ad-layout-renderer,
+html[data-cb-youtube] ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
+html[data-cb-youtube] ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
+html[data-cb-youtube] ytd-promoted-sparkles-web-renderer,
+html[data-cb-youtube] ytd-promoted-video-renderer,
+html[data-cb-youtube] ytd-display-ad-renderer,
+html[data-cb-youtube] ytd-banner-promo-renderer,
+html[data-cb-youtube] ytd-statement-banner-renderer,
+html[data-cb-youtube] ytd-compact-promoted-video-renderer,
+html[data-cb-youtube] ytd-search-pyv-renderer,
+html[data-cb-youtube] ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+html[data-cb-youtube] #masthead-ad,
+html[data-cb-youtube] #player-ads,
+html[data-cb-youtube] #panels ytd-ads-engagement-panel-content-renderer,
+html[data-cb-youtube] .ytp-ad-overlay-container,
+html[data-cb-youtube] .ytp-ad-overlay-slot,
+html[data-cb-youtube] .ytp-featured-product,
+html[data-cb-youtube] ytm-promoted-sparkles-web-renderer,
+html[data-cb-youtube] ytm-companion-ad-renderer,
+html[data-cb-youtube] ad-slot-renderer {
+  display: none !important;
+}
+/* Пока идёт видеореклама — прячем её картинку, чтобы не мелькала. */
+html[data-cb-youtube] .ad-showing video { opacity: 0 !important; }

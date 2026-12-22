@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; --accent: #1a73e8; --line: #8883; }
+body { width: 300px; margin: 0; padding: 14px; font: 13px/1.35 system-ui, sans-serif; }
+header { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+header img { width: 36px; height: 36px; }
+h1 { font-size: 15px; margin: 0; }
+header p { margin: 2px 0 0; opacity: .65; word-break: break-all; }
+.toggles label { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.toggles small { display: block; opacity: .6; }
+.toggles i { font-style: normal; }
+input[type=checkbox] { width: 34px; height: 18px; appearance: none; border-radius: 9px; background: #8886; position: relative; cursor: pointer; transition: background .15s; }
+input[type=checkbox]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
+input[type=checkbox]:checked { background: var(--accent); }
+input[type=checkbox]:checked::after { left: 18px; }
+button { display: block; width: 100%; margin-top: 8px; padding: 9px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+button.secondary { background: #8882; color: inherit; }
+.hint { margin: 8px 0 0; opacity: .55; font-size: 11px; text-align: center; }

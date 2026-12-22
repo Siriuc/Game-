@@ -1,0 +1,11 @@
+/* Telegram Web (версии /k/ и /a/): спонсорские сообщения в каналах. */
+html[data-cb-telegram] .bubble.is-sponsored,
+html[data-cb-telegram] .bubbles .is-sponsored,
+html[data-cb-telegram] .sponsored-message,
+html[data-cb-telegram] .SponsoredMessage,
+html[data-cb-telegram] [class*="SponsoredMessage"],
+html[data-cb-telegram] .Message.sponsored,
+html[data-cb-telegram] .chatlist-chat.is-sponsored,
+html[data-cb-telegram] .sponsored-peer {
+  display: none !important;
+}
