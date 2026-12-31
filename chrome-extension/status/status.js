@@ -1,5 +1,5 @@
 // Страница «Всё ли работает»: открывается после установки и обновления, а также из окошка расширения.
-const DEFAULTS = { ads: true, youtube: true, twitch: true, telegram: true, cookies: true, paused: [] };
+const DEFAULTS = { ads: true, youtube: true, twitch: true, twitchQuality: true, telegram: true, cookies: true, paused: [] };
 const BLOCKERS = /adblock|ad block|ublock|adguard|ghostery|блокиров|\bttv\b/i;
 const $ = (id) => document.getElementById(id);
 
@@ -32,7 +32,7 @@ async function check() {
     : has('youtube') && scripts.some(({ id }) => id === 'youtube') ? show('ok', 'Реклама на YouTube вырезается')
       : show('bad', 'Модуль YouTube не подключился', 'Нажмите круглую стрелку на карточке расширения на странице chrome://extensions.'));
   results.push(!s.twitch ? show('off', 'Реклама на Twitch: выключено вами')
-    : scripts.some(({ id }) => id === 'twitch') ? show('ok', 'Реклама на Twitch вырезается', 'Пока идёт рекламная пауза, качество видео может быть ниже')
+    : scripts.some(({ id }) => id === 'twitch') ? show('ok', 'Реклама на Twitch вырезается', s.twitchQuality ? 'Качество при этом обычно не падает, особенно если вы вошли в аккаунт Twitch' : 'Пока идёт рекламная пауза, качество видео может быть ниже')
       : show('bad', 'Модуль Twitch не подключился', 'Нажмите круглую стрелку на карточке расширения на странице chrome://extensions.'));
   results.push(s.telegram ? show('ok', 'Реклама в Telegram Web прячется') : show('off', 'Реклама в Telegram Web: выключено вами'));
   results.push(!s.cookies ? show('off', 'Отказ от cookie: выключено вами')

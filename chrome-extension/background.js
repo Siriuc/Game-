@@ -1,7 +1,7 @@
 // Фоновая часть: применяет настройки и подключает к каждой странице то, что ей нужно из списков.
 import { hidingFor, hidingForNames, cookieNoticesFor, cookieNoticesForNames, isAdPopup, scriptsFor } from './background/lists.js';
 
-const DEFAULTS = { ads: true, youtube: true, twitch: true, telegram: true, cookies: true, paused: [] };
+const DEFAULTS = { ads: true, youtube: true, twitch: true, twitchQuality: true, telegram: true, cookies: true, paused: [] };
 const RULESETS = { ads: ['ads', 'ads-ru', 'trackers'], youtube: ['youtube'], cookies: ['cookies'] };
 // Сайты со своим выключателем и своими скриптами против видеорекламы.
 const VIDEO = {
@@ -42,7 +42,8 @@ async function applyNetwork(s) {
 
 // Скрипты для YouTube и Twitch подключаем заранее: они должны сработать раньше кода самой страницы.
 async function applyVideo(id, s) {
-  const { sites, js, matchOriginAsFallback = false } = VIDEO[id];
+  const { sites, matchOriginAsFallback = false } = VIDEO[id];
+  const js = id === 'twitch' && !s.twitchQuality ? ['content/twitch-live.js', ...VIDEO.twitch.js] : VIDEO[id].js;
   const [current] = await chrome.scripting.getRegisteredContentScripts({ ids: [id] });
   const matches = s[id] ? sites.filter((site) => !s.paused.includes(site)).map((site) => `*://*.${site}/*`) : [];
   if (!matches.length) {

@@ -152,11 +152,11 @@
         scope.FreshProbeIntervalMs = 15000;// Fork (68.18.0, StaggeredBackupSessions): past BackupSessionMaxAdAgeMs of ads, one ad-laden session per this interval gets a new token instead of all at once every 60s
         scope.WarmBackup = false;// Fork, opt-in test: keep one 360p (autoplay) backup session alive in the background so its own preroll is over when a midroll starts. Enable: twitchAdSolutions_warmBackup=true
         scope.WarmBackupPollMs = 30000;// Fork: how often the warm backup session's playlist is fetched (text only)
-        scope.SitePs4Backup = true;// Fork default (from ryanbr v68.5.23): on a preroll or an ad within ColdStartWindowMs of the stream session's start, probe 'site' on platform ps4 first (full quality). Measured clean on prerolls (twizen 41/41, ryanbr 2/2); dirty on midrolls, so it is not probed there. Opt-out: twitchAdSolutions_sitePs4Backup=false
+        scope.SitePs4Backup = false;// Выключено нашей правкой. Fork default (from ryanbr v68.5.23): on a preroll or an ad within ColdStartWindowMs of the stream session's start, probe 'site' on platform ps4 first (full quality). Measured clean on prerolls (twizen 41/41, ryanbr 2/2); dirty on midrolls, so it is not probed there. Opt-out: twitchAdSolutions_sitePs4Backup=false
         scope.ColdStartWindowMs = 90000;// Fork: an ad this soon after the stream session started counts as the stream-start ad even when Twitch labels it MIDROLL (field logs: 'midroll' 2-5s after opening a channel)
         scope.StaggeredBackupSessions = true;// Fork (68.16.0): on a midroll, WholeBreakSessionTypes keep an ad-laden session for the whole break instead of replacing it after BackupSessionMaxAdAgeMs. Opt-out: twitchAdSolutions_staggeredBackupSessions=false
         scope.WholeBreakSessionTypes = ['autoplay', 'picture-by-picture'];
-        scope.AndroidBackups = true;// Fork (68.17.0, test; idea and measurement: Purple AdBlock 2.8.1, F-35, arthurbolsoni/Purple-adblock): also request 'site' and 'picture-by-picture' as Twitch's Android app ('site-android' right after autoplay, 'picture-by-picture-android' last). Opt-out: twitchAdSolutions_androidBackups=false
+        scope.AndroidBackups = false;// Выключено нашей правкой. Fork (68.17.0, test; idea and measurement: Purple AdBlock 2.8.1, F-35, arthurbolsoni/Purple-adblock): also request 'site' and 'picture-by-picture' as Twitch's Android app ('site-android' right after autoplay, 'picture-by-picture-android' last). Opt-out: twitchAdSolutions_androidBackups=false
         scope.LiveMarkerBreakEnd = true;// Fork (68.19.0, from ryanbr 68.5.76): a poll counts as clean once Twitch's live marker follows the last ad and 4 live segments follow the held ad block, so a break ends ~20-30s sooner (its markers stay in the window that long). Opt-out: twitchAdSolutions_liveMarkerBreakEnd=false
         scope.BackupTokensSignedOut = true;// Fork (68.20.0, from ryanbr 68.5.124/68.5.126, ryanbr#370): backup tokens without the login, integrity token and session id, with their own device id; the page's own stream stays signed in. Opt-out: twitchAdSolutions_backupTokensSignedOut=false
         scope.QuickMidrollSearch = true;// Fork (68.23.4): on a midroll the backup types that can be clean (autoplay, site-android, picture-by-picture) are probed signed out and signed in before the types that never were (LateMidrollTypes). Opt-out: twitchAdSolutions_quickMidrollSearch=false
@@ -166,8 +166,8 @@
         scope.LiveRecordingKeepMs = 600000;// a recording found is looked up again after this
         scope.LiveRecordingRetryMs = 60000;// after a lookup without a usable recording
         scope.LiveRecordingRequestTimeoutMs = 5000;
-        scope.LiveRecordingMaxWaitMs = 2500;// how long a poll waits for the lookup that started with the break
-        scope.LiveRecordingReadMs = 4000;// the recording's playlist (every segment since the stream started) is read at most this often
+        scope.LiveRecordingMaxWaitMs = 1500;// how long a poll waits for the lookup that started with the break
+        scope.LiveRecordingReadMs = 900;// Изменено нашей правкой. the recording's playlist (every segment since the stream started) is read at most this often
         scope.LiveRecordingStaleMs = 30000;// how long the last read serves when reading fails, and how long the recording may go without a new segment
         scope.LiveRecordingMaxBehindSec = 60;
         scope.LiveRecordingStartSegments = 2;
@@ -194,6 +194,17 @@
         scope.BackupSwitchServedMaxAgeMs = 20000;// Fork (68.23.2): a backup-to-backup switch is aligned to the last served backup playlist only when it was served this recently
         scope.AllSegmentsAreAdSegments = false;
         scope.StreamInfoMaxAgeMs = 30 * 60 * 1000;
+        // Наша правка: качество во время рекламной паузы
+        scope.RecordingBeforeLowQuality = !scope.cbTwitchLive;// нет чистой копии в том же качестве: запись эфира вместо эфира в 360p
+        scope.AskedPieces = new Set();// адреса кусочков, которые плеер попросил последними
+        scope.FullQualityWaitMs = 1000;// сколько ждём чистую копию, прежде чем vaft начнёт искать в 360p
+        scope.FullQualityMoreMs = 400;// и ещё столько, если vaft уже нашёл 360p, а копии пока не ответили
+        scope.FullQualityRenewMs = 60000;// копию с рекламой открываем заново не чаще
+        scope.FullQualityRetryMs = 10000;// после ошибки пробуем снова через
+        scope.QualityHoldMs = 15000;// столько после перезапуска плеер получает прежнее качество
+        scope.RecordingHoldMs = 25000;// в записи кусочки по 10 секунд, поэтому дольше
+        scope.RecordingDelayMs = 2500;// за это время плеер замечает новый кусочек записи и скачивает его
+        scope.RecordingShortMs = 15000;// сколько после рекламы ждём, пока запись дойдёт до эфира
     }
     // Drops streams the player has left: not polled for StreamInfoMaxAgeMs while another stream in this
     // worker was. Age alone is not enough. A paused player polls nothing but keeps its variant URLs and
@@ -330,6 +341,19 @@
             // Reload cooldown
             LastPlayerReload: 0,
             ReloadTimestamps: [],
+            // Наша правка: качество во время рекламной паузы
+            FullQualityCopies: Object.create(null),// открытые копии эфира в полном качестве
+            PlayingCopy: null,// копия, которую сейчас получает плеер
+            CleanBreak: true,// в эту паузу картинка шла без дыр и повторов: перезапуск плеера не нужен
+            LowQualityShown: false,// в эту паузу уже показывали 360p
+            WatchedQuality: null,// качество, которое зритель получал последним
+            QualityHold: null,// { quality, until, steady }: какое качество отдавать плееру и до какого времени (см. keepWatchedQuality)
+            KeepQualityAtReload: false,// перезапуск после паузы отложен: вкладка скрыта
+            AdNotYet: false,// реклама объявлена, но её кусочков в списке ещё нет: эфир продолжается
+            GivenLiveAt: 0,// когда плеер последний раз получил сам эфир
+            LiveEdge: null,// { live, at }: самый новый кусочек эфира и когда он появился
+            LiveClock: null,// { exact, starts, last }: на какой секунде трансляции начинается каждый кусочек эфира
+            RecordingTail: null,// последние кусочки записи, пока плеер их доигрывает после паузы
             // Diagnostic flags (once-per-session)
             HasCheckedUnknownTags: false,
             HasLoggedAdAttributes: false,
@@ -555,6 +579,31 @@
                     ${applyBackupPlaySession.toString()}
                     ${noteSignedOutBackupResult.toString()}
                     ${getStreamUrlForResolution.toString()}
+                    ${fullQualityCopies.toString()}
+                    ${openCopy.toString()}
+                    ${readCopy.toString()}
+                    ${sameQualityUrl.toString()}
+                    ${searchFullQuality.toString()}
+                    ${forgetCopies.toString()}
+                    ${withoutComingAd.toString()}
+                    ${takenAhead.toString()}
+                    ${readPieces.toString()}
+                    ${aheadOfLive.toString()}
+                    ${noteBlankPiece.toString()}
+                    ${recordingIsReady.toString()}
+                    ${noteLiveClock.toString()}
+                    ${liveNumberAt.toString()}
+                    ${planRecording.toString()}
+                    ${recordingDueAfter.toString()}
+                    ${expectRecording.toString()}
+                    ${recordingList.toString()}
+                    ${pieceLines.toString()}
+                    ${liveAfterRecording.toString()}
+                    ${recordingFallsShort.toString()}
+                    ${joinLive.toString()}
+                    ${withRecordingTail.toString()}
+                    ${keepWatchedQuality.toString()}
+                    ${heldQualityUrl.toString()}
                     ${processM3U8.toString()}
                     ${hookWorkerFetch.toString()}
                     ${declareOptions.toString()}
@@ -589,6 +638,7 @@
                     SwitchBackupLogin = ${SwitchBackupLogin};
                     QuickMidrollSearch = ${QuickMidrollSearch};
                     LiveRecordingBackup = ${LiveRecordingBackup};
+                    RecordingBeforeLowQuality = ${RecordingBeforeLowQuality};
                     KeepBackupSessions = ${KeepBackupSessions};
                     WarmBackup = ${WarmBackup};
                     SitePs4Backup = ${SitePs4Backup};
@@ -643,6 +693,12 @@
                             }
                         } else if (e.data.key == 'TriggeredPlayerReload') {
                             HasTriggeredPlayerReload = true;
+                            for (const name in StreamInfos) {
+                                if (StreamInfos[name].IsShowingAd || StreamInfos[name].KeepQualityAtReload) {
+                                    StreamInfos[name].KeepQualityAtReload = false;
+                                    keepWatchedQuality(StreamInfos[name], QualityHoldMs);
+                                }
+                            }
                             // Fork (68.23.2): where does the reloaded player start? (noteSegmentFetch)
                             armReloadPositionProbe(e.data.value, Date.now());
                         } else if (e.data.key == 'GetRecentRequests') {
@@ -699,6 +755,7 @@
                 this.addEventListener('message', (e) => {
                     if (e.data.key == 'UpdateAdBlockBanner') {
                         updateAdblockBanner(e.data);
+                        recordingDue = e.data.liveRecording ? e.data.recordingDue : null;
                         // Track backup stream switches (start and end of ad break)
                         if (e.data.hasAds !== !!playerBufferState.inAdBreak) {
                             startSwitchPlaybackDiag(e.data.hasAds ? 'ad start' : 'ad end');
@@ -717,6 +774,8 @@
                             if (driftCatchUpTimeout) { clearTimeout(driftCatchUpTimeout); driftCatchUpTimeout = null; }
                             try { getPlayerVideoElement().playbackRate = 1.0; } catch {}
                         }
+                    } else if (e.data.key == 'RecordingDue') {
+                        recordingDue = e.data.value;
                     } else if (e.data.key == 'RecentRequests') {
                         logAdWatchdogWorkerRequests(e.data.value);
                     } else if (e.data.key == 'PauseResumePlayer') {
@@ -802,10 +861,17 @@
                 }
                 if (typeof url === 'string' && !url.trimEnd().endsWith('m3u8')) {
                     noteSegmentFetch(url, Date.now());
+                    if (!options || !options.cbOwnRequest) {
+                        AskedPieces.add(url);
+                        if (AskedPieces.size > 60) AskedPieces.delete(AskedPieces.values().next().value);
+                    }
                 }
             } catch {}
             if (typeof url === 'string') {
                 if (AdSegmentCache.has(url)) {
+                    if (!options || !options.cbOwnRequest) {
+                        noteBlankPiece();
+                    }
                     return new Response(BLANK_MP4);
                 }
                 url = url.trimEnd();
@@ -819,6 +885,8 @@
                     });
                 }
                 if (url.endsWith('m3u8')) {
+                    const askedUrl = url;
+                    url = heldQualityUrl(url);
                     return new Promise(function(resolve, reject) {
                         const processAfter = async function(response) {
                             if (response.status === 200) {
@@ -831,7 +899,12 @@
                                 resolve(response);
                             }
                         };
-                        realFetch(url, options).then(function(response) {
+                        realFetch(url, options).then(async function(response) {
+                            if (response.status !== 200 && url !== askedUrl) {
+                                StreamInfosByUrl[url].QualityHold = null;
+                                url = askedUrl;
+                                response = await realFetch(url, options);
+                            }
                             processAfter(response);
                         })['catch'](function(err) {
                             reject(err);
@@ -1487,6 +1560,10 @@
         }
         const steps = (nativeInfo.newest - backupInfo.newest) / 1000 / backupInfo.segDur;
         const offset = (nativeInfo.last - backupInfo.last) - (nearest ? Math.round(steps) : Math.floor(steps));
+        const exact = aheadOfLive(nativeM3u8) - aheadOfLive(backupM3u8);
+        if (Math.abs(exact - (nativeInfo.last - backupInfo.last) + steps) <= 2) {
+            return { offset: exact, exact: true, nativeInfo: nativeInfo, backupInfo: backupInfo };
+        }
         return { offset: offset, nativeInfo: nativeInfo, backupInfo: backupInfo };
     }
     // Fork (68.20.3, AlignBackupSequence): the return from a backup to the main stream (worker-serialized).
@@ -1509,6 +1586,9 @@
             return textStr;
         }
         const alignment = getBackupSequenceOffset(served, textStr, true);
+        if (!alignment.exact) {
+            streamInfo.CleanBreak = false;
+        }
         const offset = alignment.offset;
         const servedInfo = alignment.nativeInfo;
         const mainInfo = alignment.backupInfo;
@@ -1536,11 +1616,11 @@
             const s = fromServed.nativeInfo;
             const b = fromServed.backupInfo;
             if (!isNaN(s.last) && !isNaN(b.last) && !isNaN(s.newest) && !isNaN(b.newest)) {
-                return { offset: fromServed.offset, reference: 'served', referenceInfo: s, backupInfo: b };
+                return { offset: fromServed.offset, exact: fromServed.exact, reference: 'served', referenceInfo: s, backupInfo: b };
             }
         }
         const fromNative = getBackupSequenceOffset(nativeM3u8, backupM3u8);
-        return { offset: fromNative.offset, reference: 'native', referenceInfo: fromNative.nativeInfo, backupInfo: fromNative.backupInfo };
+        return { offset: fromNative.offset, exact: fromNative.exact, reference: 'native', referenceInfo: fromNative.nativeInfo, backupInfo: fromNative.backupInfo };
     }
     // Fork (68.23.2): a clean active backup is probed first (worker-serialized). Since 68.14.0 it was only moved to
     // the front when it was in playerTypesToTry; a type that is added only in some situations (site-PS4 within
@@ -1677,12 +1757,16 @@
             drop = Math.min(-(first + offset), Math.max(segCount - 1, 0));
         }
         let droppedDiscontinuities = 0;
+        let droppedLive = 0;
         if (drop > 0) {
             let remaining = drop;
             const kept = [];
             for (const line of m3u8.split('\n')) {
                 if (remaining > 0) {
                     const tag = line.trim();
+                    if (tag.startsWith('#EXTINF') && tag.includes(',live') && kept.some((other) => other.startsWith('#EXT-X-TWITCH-LIVE-SEQUENCE:'))) {
+                        droppedLive++;
+                    }
                     if (tag.startsWith('#EXTINF') || tag.startsWith('#EXT-X-PROGRAM-DATE-TIME') || tag.startsWith('#EXT-X-BYTERANGE')) {
                         continue;
                     }
@@ -1701,7 +1785,7 @@
         }
         const renumber = (seq) => Math.max(parseInt(seq) + offset + drop, 0);
         m3u8 = m3u8.replace(/#EXT-X-MEDIA-SEQUENCE:(\d+)/, (match, seq) => '#EXT-X-MEDIA-SEQUENCE:' + renumber(seq))
-            .replace(/#EXT-X-TWITCH-LIVE-SEQUENCE:(\d+)/, (match, seq) => '#EXT-X-TWITCH-LIVE-SEQUENCE:' + renumber(seq));
+            .replace(/#EXT-X-TWITCH-LIVE-SEQUENCE:(\d+)/, (match, seq) => '#EXT-X-TWITCH-LIVE-SEQUENCE:' + (parseInt(seq) + droppedLive));
         if (droppedDiscontinuities > 0) {
             if (/#EXT-X-DISCONTINUITY-SEQUENCE:\d+/.test(m3u8)) {
                 m3u8 = m3u8.replace(/#EXT-X-DISCONTINUITY-SEQUENCE:(\d+)/, (match, seq) => '#EXT-X-DISCONTINUITY-SEQUENCE:' + (parseInt(seq) + droppedDiscontinuities));
@@ -1901,6 +1985,444 @@
             return null;
         }
     }
+    // Наша часть скрипта для Twitch: не терять качество, пока идёт рекламная пауза, и сразу после неё.
+    // tools/build-twitch.mjs вставляет эти функции внутрь vaft. Они работают в фоновом потоке плеера рядом с его функциями
+    // и пользуются ими: getAccessToken, applyBackupPlaySession, parseAttributes, videoCodecFamily, backupPlaylistHasAds, shiftMediaSequence.
+
+    // ───────────── Копии эфира в полном качестве ─────────────
+    // Один и тот же эфир Twitch отдаёт разным приложениям, а рекламу вклеивает не всем. По замерам Purple AdBlock у зрителя,
+    // который вошёл в аккаунт, чище всего копия для Android; по замерам twizen в первую рекламу на канале — копия для PS4.
+
+    function fullQualityCopies(streamInfo) {
+        const signedIn = /^OAuth\s+(?!undefined)\S/.test(AuthorizationHeader || '');
+        const justOpened = !streamInfo.IsMidroll || Date.now() - streamInfo.CreatedAt < ColdStartWindowMs;
+        const kinds = [];
+        if (signedIn) kinds.push(['site-android', false]);
+        kinds.push(['site-android', true]);
+        if (justOpened) kinds.push(['site-PS4', true]);
+        return kinds.map(([type, signedOut]) => {
+            const name = type + (signedOut ? ' без входа' : ' со входом');
+            return (streamInfo.FullQualityCopies[name] ??= { name, type, signedOut, master: null, opening: null, openedAt: 0, failedAt: 0, state: '' });
+        });
+    }
+
+    async function openCopy(streamInfo, copy, realFetch) {
+        const answer = await getAccessToken(streamInfo.ChannelName, copy.type, copy.signedOut);
+        const body = answer.status === 200 ? await answer.json() : null;
+        const token = body?.data?.streamPlaybackAccessToken || body?.streamPlaybackAccessToken;
+        if (!token) throw new Error('Twitch не дал пропуск, HTTP ' + answer.status);
+        const address = new URL('https://usher.ttvnw.net/api/' + (V2API ? 'v2/' : '') + 'channel/hls/' + streamInfo.ChannelName + '.m3u8' + streamInfo.UsherParams);
+        address.searchParams.set('sig', token.signature);
+        address.searchParams.set('token', token.value);
+        address.searchParams.set('player_type', parseBackupCandidate(copy.type).playerType);
+        const list = await realFetch(applyBackupPlaySession(address, copy.signedOut).href);
+        if (list.status !== 200) throw new Error('список качеств не открылся, HTTP ' + list.status);
+        copy.master = await list.text();
+        copy.openedAt = Date.now();
+    }
+
+    // Список кусочков копии, если рекламы в нём нет, иначе null. Почему null — в copy.state.
+    async function readCopy(streamInfo, copy, quality, realFetch) {
+        if (copy.state === 'failed' && Date.now() - copy.failedAt < FullQualityRetryMs) return null;
+        try {
+            // Реклама в копии идёт больше минуты: пробуем открыть новую.
+            if (copy.state === 'ads' && Date.now() - copy.openedAt > FullQualityRenewMs) copy.master = null;
+            for (let attempt = 0; attempt < 2; attempt++) {
+                if (!copy.master) await (copy.opening ??= openCopy(streamInfo, copy, realFetch).finally(() => { copy.opening = null; }));
+                const url = sameQualityUrl(copy.master, quality);
+                if (!url) {
+                    copy.state = 'no such quality';
+                    return null;
+                }
+                const answer = await realFetch(url);
+                if (answer.status === 200) {
+                    const m3u8 = await answer.text();
+                    copy.state = m3u8.includes('#EXTINF') && !backupPlaylistHasAds(m3u8) ? 'clean' : 'ads';
+                    if (copy.state !== 'clean') return null;
+                    noteLiveClock(streamInfo, m3u8);
+                    return m3u8;
+                }
+                copy.master = null;// копия с прошлой паузы устарела, открываем заново
+            }
+            throw new Error('список кусочков не открылся');
+        } catch (err) {
+            copy.state = 'failed';
+            copy.failedAt = Date.now();
+            console.log('[AD DEBUG] Full-quality copy (' + copy.name + ') failed: ' + (err && err.message));
+        }
+        return null;
+    }
+
+    // Тот же вариант качества в списке другой копии: тот же кодек, размер и частота кадров. Нет такого — null.
+    function sameQualityUrl(master, quality) {
+        const lines = (master || '').split(/\r?\n/);
+        let found = null;
+        for (let i = 0; i < lines.length - 1; i++) {
+            if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
+            const has = parseAttributes(lines[i]);
+            if (has['RESOLUTION'] !== quality.Resolution || Math.round(has['FRAME-RATE']) !== Math.round(quality.FrameRate) || videoCodecFamily(has['CODECS']) !== videoCodecFamily(quality.Codecs)) continue;
+            if (has['CODECS'] === quality.Codecs) return lines[i + 1].trim();
+            found = found || lines[i + 1].trim();
+        }
+        return found;
+    }
+
+    // Ищет чистую копию. Сначала та, что уже играет: пока в ней чисто, остальные не трогаем. Иначе спрашиваем все сразу
+    // и берём первую чистую. within(ms) ждёт не дольше ms и возвращает { copy, m3u8 } или null; over — ответили все, чистых нет.
+    function searchFullQuality(streamInfo, quality, realFetch) {
+        const search = { found: null, over: false };
+        const firstClean = (copies) => new Promise((resolve) => {
+            let left = copies.length;
+            if (left === 0) resolve();
+            for (const copy of copies) {
+                readCopy(streamInfo, copy, quality, realFetch).then((m3u8) => {
+                    if (m3u8 && !search.found) search.found = { copy, m3u8 };
+                    if (search.found || --left === 0) resolve();
+                });
+            }
+        });
+        const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const playing = streamInfo.PlayingCopy;
+        const done = Promise.race([firstClean(playing ? [playing] : []), pause(FullQualityWaitMs)])
+            .then(() => search.found || firstClean(fullQualityCopies(streamInfo).filter((copy) => copy !== playing)))
+            .then(() => { search.over = !search.found; });
+        search.within = (ms) => Promise.race([done, pause(ms)]).then(() => search.found);
+        return search;
+    }
+
+    // Конец паузы: чистые копии пригодятся в следующую, остальные откроем заново.
+    function forgetCopies(streamInfo) {
+        streamInfo.PlayingCopy = null;
+        for (const copy of Object.values(streamInfo.FullQualityCopies)) {
+            if (copy.state !== 'clean') copy.master = null;
+            copy.state = '';
+        }
+    }
+
+    // Реклама только объявлена, её кусочков в списке ещё нет: они придут через 2–6 секунд. Всё после объявления относится к ней,
+    // в том числе ссылка на первый кусочек, который плеер скачал бы заранее.
+    function withoutComingAd(m3u8) {
+        const lines = m3u8.split('\n');
+        const last = lines.findLastIndex((line) => line.startsWith('#EXTINF'));
+        const announced = lines.findIndex((line, i) => i > last && line.includes('stitched-ad'));
+        if (announced > 0) return lines.slice(0, announced).join('\n') + '\n';
+        return lines.filter((line) => !/^#EXT-X-(TWITCH-PREFETCH|PRELOAD-HINT)/.test(line)).join('\n');
+    }
+
+    // Кусочки, которые плеер уже скачал заранее: Twitch предлагает их в конце списка, пока они ещё не готовы (TWITCH-PREFETCH).
+    function takenAhead(m3u8, newest) {
+        const urls = Array.from(m3u8.matchAll(/^#EXT-X-TWITCH-PREFETCH:(\S+)/gm), (found) => found[1]);
+        const taken = urls.slice(0, urls.findLastIndex((url) => AskedPieces.has(url)) + 1);
+        const tags = newest.tags.filter((tag) => tag.startsWith('#EXTINF:'));
+        return taken.map((url, i) => ({ ...newest, number: newest.number + 1 + i, live: newest.live + 1 + i, tags, url }));
+    }
+
+    // ───────────── Точный стык ─────────────
+    // Кусочки эфира Twitch нумерует одинаково во всех копиях: TWITCH-LIVE-SEQUENCE — номер ближайшего из них. Один номер — один и
+    // тот же файл. Плеер же считает по MEDIA-SEQUENCE, а он в каждой копии свой.
+    // vaft сравнивает копии по времени кусочков, а оно после рекламы сбито, и плеер один кусочек получал дважды. Картинка
+    // отставала от звука, и vaft после каждой паузы перезапускал плеер. По номерам стык точный, перезапуск не нужен.
+
+    // Кусочки списка по порядку: number — номер для плеера, live — номер в эфире (NaN у рекламы и там, где Twitch его не назвал).
+    function readPieces(m3u8) {
+        const pieces = [];
+        let number = parseInt((m3u8.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/) || [])[1]);
+        let live = NaN;
+        let named = false;// номер назван, но кусочка эфира после него ещё не было
+        let map = '';
+        let tags = [];
+        for (const raw of m3u8.split('\n')) {
+            const line = raw.trim();
+            if (line.startsWith('#EXT-X-TWITCH-LIVE-SEQUENCE:')) {
+                live = parseInt(line.substring(28));
+                named = true;
+            } else if (line.startsWith('#EXT-X-MAP:')) {
+                map = line;
+            } else if (line.startsWith('#EXTINF:') || line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) {
+                tags.push(line);
+            } else if (line && !line.startsWith('#')) {
+                const title = tags.find((tag) => tag.startsWith('#EXTINF:')) || '';
+                const isLive = title.includes(',live');
+                if (!isLive && !named) live = NaN;// у рекламы свой счёт, поэтому после неё старое число не годится
+                pieces.push({ number: number++, live: isLive ? live++ : NaN, isLive, duration: parseFloat(title.substring(8)) || 0, map, tags, url: line });
+                if (isLive) named = false;
+                tags = [];
+            }
+        }
+        return pieces;
+    }
+
+    // На сколько счёт плеера впереди счёта эфира у самых новых кусочков.
+    function aheadOfLive(m3u8) {
+        const newest = readPieces(m3u8).findLast((piece) => piece.isLive);
+        return newest ? newest.number - newest.live : NaN;
+    }
+
+    // Плеер попросил рекламный кусочек и получил вместо него пустышку. В картинке осталась дыра, и после паузы его нужно перезапустить.
+    function noteBlankPiece() {
+        for (const name in StreamInfos) {
+            if (StreamInfos[name].IsShowingAd) StreamInfos[name].CleanBreak = false;
+        }
+    }
+
+    // ───────────── Запись эфира вместо рекламы ─────────────
+    // Чистой копии нет ни одной, но канал записывает эфир. Кусочек записи — это несколько кусочков эфира подряд, с теми же
+    // метками времени, только появляется он целиком, раз в 10 секунд. Плеер продолжает записью с того места, где эфир прервала
+    // реклама, а после рекламы так же без шва возвращается в эфир. Пока ждём первый кусочек, картинка может один раз отступить
+    // на несколько секунд назад (keepRecordingMoving).
+    // Не получилось сопоставить запись с эфиром — работает способ vaft: перезапуск плеера в начале и в конце.
+
+    // Реклама только объявлена. Запись включим, когда она начнётся: до этого плеер ещё получает эфир.
+    function recordingIsReady(streamInfo) {
+        const recording = streamInfo.LiveRecording;
+        return RecordingBeforeLowQuality && LiveRecordingBackup && !streamInfo.LowQualityShown && !!recording && (!recording.done || !!recording.master) &&
+            streamInfo.LiveRecordingFailedBreak !== streamInfo.AdBreakStartedAt;
+    }
+
+    // Запись измеряется секундами от начала трансляции, эфир — номерами. Здесь отмечаем, на какой секунде начинается каждый
+    // кусочек эфира. Пока в сеансе не было рекламы, заголовок списка говорит это точно; после неё он врёт на доли секунды,
+    // поэтому дальше прибавляем длины самих кусочков. Чистые копии эфира тоже годятся: номера в них те же.
+    function noteLiveClock(streamInfo, m3u8) {
+        const pieces = readPieces(m3u8);
+        const live = pieces.filter((piece) => piece.isLive && !isNaN(piece.live));
+        if (live.length === 0) return;
+        const newest = live[live.length - 1].live;
+        if (!(newest <= streamInfo.LiveEdge?.live)) {
+            streamInfo.LiveEdge = { live: newest, at: Date.now() };
+        }
+        const exact = pieces[0] === live[0] && live[0].number === live[0].live;
+        let clock = streamInfo.LiveClock;
+        if (exact || !clock) {
+            let start = parseFloat((m3u8.match(/#EXT-X-TWITCH-ELAPSED-SECS:([\d.]+)/) || [])[1]);
+            if (!(start > 0)) return;
+            for (const piece of pieces.slice(0, pieces.indexOf(live[0]))) start += piece.duration;
+            clock = streamInfo.LiveClock = { exact, starts: new Map([[live[0].live, start]]), last: { live: live[0].live, start, duration: live[0].duration } };
+        }
+        for (const piece of live) {
+            const { live: known, start, duration } = clock.last;
+            if (piece.live <= known) continue;
+            clock.last = { live: piece.live, start: start + (piece.live - known) * duration, duration: piece.duration };
+            clock.starts.set(piece.live, clock.last.start);
+            if (clock.starts.size > 100) clock.starts.delete(clock.starts.keys().next().value);
+        }
+    }
+
+    // Номер кусочка эфира, который начинается на этой секунде трансляции. Не на границе кусочка — NaN.
+    function liveNumberAt(streamInfo, seconds) {
+        const clock = streamInfo.LiveClock;
+        if (!clock) return NaN;
+        let number = NaN, start = Infinity;
+        for (const [known, at] of clock.starts) {
+            if (Math.abs(at - seconds) < Math.abs(start - seconds)) {
+                number = known;
+                start = at;
+            }
+        }
+        const length = clock.last.duration;
+        const away = Math.round((seconds - start) / length);// раньше или позже всех известных: считаем по длине кусочка
+        return Math.abs(start + away * length - seconds) < (clock.exact ? 0.1 : length * 0.4) ? number + away : NaN;
+    }
+
+    // С какого кусочка записи продолжить эфир из этого списка и когда он будет у плеера. Это кусочек, в который попадает конец
+    // эфира. Его начало плеер уже видел, но метки времени те же: он кладёт повтор на то же место, и на экране этого не видно.
+    function planRecording(streamInfo, m3u8, segments) {
+        const pieces = readPieces(m3u8);
+        if (pieces.length > 0 && pieces[pieces.length - 1].isLive) pieces.push(...takenAhead(m3u8, pieces[pieces.length - 1]));
+        const last = pieces.findLastIndex((piece) => !isNaN(piece.live));
+        if (last < 0) return null;
+        const next = pieces[last].live + 1;
+        const newest = segments[segments.length - 1];
+        let join = segments.length;// этого кусочка в записи ещё нет
+        let border = liveNumberAt(streamInfo, newest.elapsed + newest.duration);
+        const length = border - liveNumberAt(streamInfo, newest.elapsed);
+        if (!(length > 0)) return null;
+        while (border > next && join > 0) border = liveNumberAt(streamInfo, segments[--join].elapsed);
+        if (!(border <= next)) return null;
+        for (; border + length <= next; border += length) join++;
+        const step = pieces[last].duration * 1000;
+        const start = border + length * Math.max(segments.length - join, 0);// начало первого кусочка, которого в записи ещё нет
+        const { live, at } = streamInfo.LiveEdge;
+        return {
+            lead: pieces.slice(pieces.slice(0, last + 1).findLastIndex((piece) => !piece.isLive) + 1, last + 1),
+            next: pieces[last].number + 1,
+            join,
+            due: {
+                at: join < segments.length ? Date.now() + RecordingDelayMs : 0,
+                // Кусочек записи появляется, когда в эфире выходит последний из его кусочков
+                next: at + (start + length - 1 - live) * step + RecordingDelayMs,
+                every: length * step,
+                overlap: (next - start) * step
+            }
+        };
+    }
+
+    // В записи появился новый кусочек (или плеер начинает её с нуля). left — сколько ещё ждать до того, с которого она продолжит эфир.
+    function recordingDueAfter(due, left) {
+        const at = Date.now() + RecordingDelayMs;
+        return left > 0 ? { ...due, next: at + left * due.every } : { at, next: at + due.every, every: due.every, overlap: -due.every };
+    }
+
+    // Реклама объявлена, чистых копий нет: предупреждаем страницу, когда ждать запись (см. keepRecordingMoving).
+    async function expectRecording(streamInfo, url, m3u8, realFetch) {
+        const master = await findLiveRecording(streamInfo, realFetch);
+        const list = master && getStreamUrlForResolution(master, streamInfo.Urls[url], true);
+        const read = list ? await readLiveRecording(streamInfo, list, realFetch) : null;
+        const parsed = read && read.text ? parseLiveRecording(read.text, list) : null;
+        const plan = parsed && planRecording(streamInfo, m3u8, parsed.segments);
+        if (plan && !streamInfo.PlayingCopy && !streamInfo.ActiveLiveRecording) {
+            keepWatchedQuality(streamInfo, RecordingHoldMs, true);
+            postMessage({ key: 'RecordingDue', value: plan.due });
+        }
+    }
+
+    // Список для плеера: последние кусочки эфира, за ними запись. Плеер начинает с нуля — только запись, с самых новых кусочков.
+    function recordingList(streamInfo, parsed, active) {
+        const segments = parsed.segments;
+        if (active.join === null) {
+            active.join = Math.max(segments.length - LiveRecordingStartSegments, 0);
+            active.lead = [];
+        }
+        if (active.base === null) {
+            active.base = active.next - active.join;
+        }
+        const first = Math.max(active.join, segments.length - LiveRecordingWindowSegments);
+        const lead = first === active.join ? active.lead : [];
+        const items = lead.map((piece) => ({ map: piece.map, lines: [...piece.tags, piece.url] }));
+        for (const segment of segments.slice(first)) {
+            const map = segment.map ? segment.map.replace(/URI="([^"]*)"/, (match, uri) => 'URI="' + new URL(uri, parsed.playlistUrl).href + '"') : '';
+            items.push({ map, lines: [...segment.tags, new URL(segment.uri, parsed.playlistUrl).href] });
+        }
+        active.items = items;
+        active.firstNumber = active.base + first - lead.length;
+        active.lastNumber = active.firstNumber + items.length - 1;
+        active.lastEnd = segments[segments.length - 1].end;
+        active.parsed = parsed;
+        return ['#EXTM3U', '#EXT-X-VERSION:' + parsed.version, '#EXT-X-TARGETDURATION:' + parsed.targetDuration,
+            '#EXT-X-MEDIA-SEQUENCE:' + active.firstNumber, ...pieceLines(items)].join('\n') + '\n';
+    }
+
+    function pieceLines(items) {
+        let map = '';
+        return items.flatMap((item) => {
+            const lines = item.map && item.map !== map ? [item.map, ...item.lines] : item.lines;
+            map = item.map || map;
+            return lines;
+        });
+    }
+
+    // Номер кусочка эфира, который идёт сразу за показанной записью.
+    function liveAfterRecording(streamInfo, active) {
+        const segments = active.parsed ? active.parsed.segments : [];
+        if (segments.length <= active.join) return active.lead.length > 0 ? active.lead[active.lead.length - 1].live + 1 : NaN;
+        const last = segments[segments.length - 1];
+        return liveNumberAt(streamInfo, last.elapsed + last.duration);
+    }
+
+    // Реклама в эфире кончилась, а запись ещё не дошла до места, где он продолжается. Это не дольше одного кусочка записи.
+    function recordingFallsShort(streamInfo, m3u8) {
+        const active = streamInfo.ActiveLiveRecording;
+        if (!active) return false;
+        const pieces = readPieces(m3u8);
+        const resumed = pieces.slice(pieces.findLastIndex((piece) => !piece.isLive) + 1)[0];
+        if (!resumed || !(liveAfterRecording(streamInfo, active) < resumed.live)) return false;
+        active.shortSince ??= Date.now();
+        return Date.now() - active.shortSince < RecordingShortMs;
+    }
+
+    // Конец записи: дальше плеер получает эфир с кусочка, который идёт за ней. Возвращает его список или null, если стык не точный.
+    function joinLive(streamInfo, m3u8) {
+        const active = streamInfo.ActiveLiveRecording;
+        const pieces = readPieces(m3u8);
+        const newest = pieces.findLast((piece) => piece.isLive);
+        const next = liveAfterRecording(streamInfo, active);
+        const resumed = pieces.slice(pieces.findLastIndex((piece) => !piece.isLive) + 1)[0];
+        if (streamInfo.IsUsingModifiedM3U8 || !newest || !resumed || !(next >= resumed.live && next <= newest.live + 1)) return null;
+        const offset = active.lastNumber + 1 - (next + newest.number - newest.live);
+        streamInfo.ReturnSequenceOffset += offset;
+        streamInfo.RecordingTail = { items: active.items, firstNumber: active.firstNumber, nextNumber: active.lastNumber + 1 };
+        streamInfo.ActiveLiveRecording = null;
+        streamInfo.LastServedBackupM3U8 = null;
+        console.log('[AD DEBUG] Ad break over after ' + Math.round((Date.now() - active.startedAt) / 1000) + 's on the live recording — the player goes on with live piece ' + next + ', the newest one is ' + newest.live);
+        return shiftMediaSequence(m3u8, offset);
+    }
+
+    // Плеер отстаёт и доигрывает запись: пока нужный ему кусочек эфира есть в списке, перед ним стоят последние кусочки записи.
+    function withRecordingTail(streamInfo, m3u8) {
+        const tail = streamInfo.RecordingTail;
+        if (!tail) return m3u8;
+        const pieces = readPieces(m3u8);
+        const from = pieces.findIndex((piece) => piece.number === tail.nextNumber);
+        if (from < 0 && pieces.length > 0 && pieces[pieces.length - 1].number + 1 !== tail.nextNumber) {
+            streamInfo.RecordingTail = null;
+            return m3u8;
+        }
+        const lines = m3u8.split('\n');
+        const isPiece = (line) => line && !line.startsWith('#');
+        const header = lines.slice(0, lines.findIndex((line) => line.startsWith('#EXTINF:') || line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')))
+            .filter((line) => !/^#EXT-X-(MAP|MEDIA-SEQUENCE|TWITCH-LIVE-SEQUENCE|DISCONTINUITY)/.test(line) && !line.includes('stitched-ad'))
+            .map((line) => (line.startsWith('#EXT-X-TARGETDURATION:') ? '#EXT-X-TARGETDURATION:' + Math.max(10, parseInt(line.substring(22)) || 0) : line));
+        const live = from < 0 ? [] : pieces.slice(from).map((piece) => ({ map: piece.map, lines: [...piece.tags, piece.url] }));
+        return [...header, '#EXT-X-MEDIA-SEQUENCE:' + tail.firstNumber, ...pieceLines([...tail.items, ...live]), ...lines.slice(lines.findLastIndex(isPiece) + 1)].join('\n');
+    }
+
+    // ───────────── Качество выбирает плеер ─────────────
+    // В режиме «Авто» плеер сам опускает качество в двух случаях, когда интернет ни при чём. После перезапуска он начинает с 360p.
+    // А пока он ждёт первый кусочек записи, запас видео кончается, и он решает, что связь слабая. На это время отдаём ему то
+    // качество, которое зритель смотрел до рекламы: после перезапуска — пока плеер не дойдёт до него сам, в записи (steady) — весь срок.
+    function keepWatchedQuality(streamInfo, ms, steady) {
+        const quality = streamInfo.WatchedQuality;
+        streamInfo.QualityHold = quality ? { quality, until: Date.now() + ms, steady: !!steady } : null;
+    }
+
+    function heldQualityUrl(url) {
+        const streamInfo = StreamInfosByUrl[url];
+        const hold = streamInfo && streamInfo.QualityHold;
+        const asked = hold && streamInfo.Urls[url];
+        if (!asked) return url;
+        const size = (quality) => quality.Resolution.split('x').reduce((a, b) => a * b, 1);
+        const better = (a, b) => size(a) - size(b) || a.FrameRate - b.FrameRate;
+        let best = asked;
+        if (Date.now() < hold.until) {
+            for (const quality of streamInfo.ResolutionList) {
+                if (videoCodecFamily(quality.Codecs) === videoCodecFamily(asked.Codecs) && better(quality, hold.quality) <= 0 && better(quality, best) > 0) best = quality;
+            }
+        }
+        if (best === asked) {
+            if (!hold.steady || Date.now() >= hold.until) streamInfo.QualityHold = null;// плеер сам дошёл до нужного качества или время вышло
+            return url;
+        }
+        return best.Url;
+    }
+
+    // ───────────── На странице ─────────────
+    // Кусочки записи приходят раз в 10 секунд, поэтому смотреть её можно только с отставанием. Когда полученный эфир кончается,
+    // один раз отступаем назад ровно на столько, чтобы каждый следующий кусочек успевал прийти. Последние полминуты плеер держит
+    // в памяти, так что это мгновенно: повтор вместо замершей картинки. После рекламы плеер догоняет эфир сам, чуть ускоряясь.
+    // recordingDue: at — когда у плеера будет кусочек, который он сейчас скачивает; next — когда следующий, дальше раз в every;
+    // overlap — сколько в следующем уже виденного, а если меньше нуля — сколько нового в том, что скачивается. null — запись не идёт.
+    let recordingDue = null;
+    let steppedBack = { end: NaN, times: 0 };// сколько раз отступали, пока ничего нового не пришло
+
+    function keepRecordingMoving() {
+        const video = recordingDue && getPlayerVideoElement();
+        if (!video || video.seeking || playerBufferState.userPauseIntent || video.buffered.length === 0) return;
+        const at = video.currentTime;
+        const from = video.buffered.start(video.buffered.length - 1), end = video.buffered.end(video.buffered.length - 1);
+        if (at < from || end - at > 0.7) return;
+        if (!(Math.abs(end - steppedBack.end) < 0.5)) steppedBack = { end, times: 0 };
+        const now = Date.now();
+        const { at: soon, next, every, overlap } = recordingDue;
+        if (now - next > 3 * every) return;// новостей о записи давно нет: зритель ушёл с эфира на другое видео
+        const late = (now - next) % every;
+        let wait = Math.max(overlap, 0) + (now < next ? next - now : late < 4000 ? 1000 : every - late);
+        if (now < soon) wait = Math.max(soon, next + Math.min(overlap, 0)) - now;
+        const back = Math.min(wait / 1000 + 1 - (end - at), at - from - 0.5);
+        if (back > 1 && steppedBack.times < 2) {
+            steppedBack.times++;
+            video.currentTime = at - back;
+            console.log('[AD DEBUG] Live recording: stepped ' + back.toFixed(1) + 's back in the buffer instead of a stop');
+        }
+    }
     // Find the closest matching stream URL for a given resolution from a master m3u8
     // Video codec family from an m3u8 CODECS attribute. Returns 'unknown' for a missing or
     // unrecognised attribute rather than throwing — a variant without CODECS used to blow up
@@ -2057,7 +2579,7 @@
     // time, so it is read at most every LiveRecordingReadMs; after a failed read the last one serves for LiveRecordingStaleMs.
     async function readLiveRecording(streamInfo, playlistUrl, realFetch) {
         const last = streamInfo.LiveRecordingRead && streamInfo.LiveRecordingRead.url === playlistUrl ? streamInfo.LiveRecordingRead : null;
-        if (last && Date.now() - last.at < LiveRecordingReadMs) {
+        if (last && (Date.now() - last.at < LiveRecordingReadMs || Date.now() < (streamInfo.ActiveLiveRecording?.quietUntil || 0))) {
             return { text: last.text, reason: '' };
         }
         let status = 0;
@@ -2089,7 +2611,7 @@
             const line = raw.trim();
             if (!line) continue;
             if (!line.startsWith('#')) {
-                parsed.segments.push({ tags: tags, map: map, uri: line, elapsed: elapsed, start: pdt, end: pdt + duration * 1000 });
+                parsed.segments.push({ tags: tags, map: map, uri: line, elapsed: elapsed, duration: duration, start: pdt, end: pdt + duration * 1000 });
                 elapsed += duration;
                 pdt += duration * 1000;
                 duration = 0;
@@ -2194,6 +2716,8 @@
             if (parsed.segments.length > active.count) {
                 active.count = parsed.segments.length;
                 active.grownAt = Date.now();
+                active.quietUntil = Date.now() + 8500;// следующий кусочек записи появится через 10 секунд, раньше список не нужен
+                active.due = recordingDueAfter(active.due, active.join + 1 - parsed.segments.length);// join — номер кусочка, с которого запись продолжает эфир
             } else if (!reason && Date.now() - active.grownAt > LiveRecordingStaleMs) {
                 reason = 'it got no new segment for ' + Math.round((Date.now() - active.grownAt) / 1000) + 's';
             }
@@ -2227,10 +2751,18 @@
                 lastNumber: -1,
                 lastEnd: NaN
             };
+            // Плеер держит чистый эфир: запись продолжает его без шва. Держит вырезанную рекламу или ничего: перезапуск.
+            const given = streamInfo.LastServedBackupM3U8 || (streamInfo.GivenLiveAt > (streamInfo.LastPlayerReload || 0) ? textStr : '');
+            const continued = given && streamInfo.CleanBreak && !streamInfo.TotalAllStrippedPolls ? planRecording(streamInfo, given, parsed.segments) : null;
+            Object.assign(active, continued || { due: recordingDueAfter({ every: parsed.segments[parsed.segments.length - 1].duration * 1000 }, 0) });
+            if (!continued) {
+                streamInfo.CleanBreak = false;
+            }
+            keepWatchedQuality(streamInfo, RecordingHoldMs, !!continued);
             console.log('[AD DEBUG] Playing the live recording — every backup carries ads; quality for ' + resolution.Resolution + ', newest segment ends ' + (isNaN(behindSec) ? 'at an unknown distance' : behindSec.toFixed(1) + 's') + ' behind live. The picture may repeat a few seconds now and runs behind live until the ad is over (LiveRecordingBackup, idea: Purple AdBlock, TTV-AB)');
             // The player holds the stripped ad or nothing; a restart makes it start on the recording. On the first poll of a
             // page load it has nothing yet and starts there by itself.
-            if (streamInfo.LastServedBackupM3U8 || streamInfo.LastCleanNativePlaylistAt || streamInfo.TotalAllStrippedPolls > 0) {
+            if (!continued && (streamInfo.LastServedBackupM3U8 || streamInfo.GivenLiveAt || streamInfo.TotalAllStrippedPolls > 0)) {
                 postMessage({ key: 'PauseResumePlayer', liveRecording: true });
             }
         }
@@ -2246,9 +2778,10 @@
             numStrippedAdSegments: streamInfo.NumStrippedAdSegments,
             activeBackupPlayerType: null,
             allBackupsAdLaden: true,// no loading-circle reload: it would only start another preroll
+            recordingDue: active.due,
             liveRecording: true
         });
-        return buildLiveRecordingPlaylist(parsed, active);
+        return recordingList(streamInfo, parsed, active);
     }
     // The end of a break played from the recording: renumbers the main stream so that it goes on after the last recorded
     // segment, for the polls until the player is reloaded (in a hidden tab the reload waits, DeferHiddenReload).
@@ -2356,20 +2889,25 @@
             return textStr;
         }
         streamInfo.LastSeenAt = Date.now();
+        if (!streamInfo.IsShowingAd || streamInfo.PlayingCopy || streamInfo.ActiveLiveRecording) {
+            streamInfo.WatchedQuality = streamInfo.Urls[url] || streamInfo.WatchedQuality;
+        }
         if (HasTriggeredPlayerReload) {
             HasTriggeredPlayerReload = false;
             streamInfo.LastPlayerReload = Date.now();
             // Fork (68.20.3): a reloaded player starts a new numbering; the return alignment belongs to the old one
             streamInfo.ReturnSequenceOffset = 0;
             streamInfo.LastServedBackupM3U8 = null;
+            streamInfo.RecordingTail = null;
             if (streamInfo.ActiveLiveRecording) {
                 streamInfo.ActiveLiveRecording.join = null;// a new player starts on the recording's newest segments
             }
         }
+        noteLiveClock(streamInfo, textStr);
         if (streamInfo.ReturnSequenceOffset) {
             textStr = shiftMediaSequence(textStr, streamInfo.ReturnSequenceOffset);
         }
-        let servedBackupType = null;// Fork (68.20.3): set when this poll hands the player a backup playlist
+        let servedBackupType = null; let servedLowQuality = false;// Fork (68.20.3): set when this poll hands the player a backup playlist
         // Detection diagnostic: if Twitch shuts a stream down (anti-ad-block detection
         // response observed in field reports), the m3u8 transitions to a stream-end shape
         // — `EXT-X-ENDLIST` present and no `#EXTINF:` segment lines. Log once per stream
@@ -2396,7 +2934,7 @@
         // frozen or black until the leftover markers aged out). The same test keeps the leftovers from opening a
         // second break; a new ad supersedes the live marker (getLiveResumeMs) and is detected as usual.
         if (rawAdTags && LiveMarkerBreakEnd && SimulatedAdsDepth === 0) {
-            const adOver = getLiveMarkerAdOver(textStr, 4);
+            const adOver = getLiveMarkerAdOver(textStr, streamInfo.LowQualityShown && !streamInfo.ActiveLiveRecording ? 2 : 4);
             if (adOver.over) {
                 haveAdTags = false;
                 // Fork (68.20.3): a session opened during a preroll carries #EXT-X-START:TIME-OFFSET=0 until Twitch
@@ -2490,6 +3028,9 @@
                 streamInfo.FreezeStartedAt = 0;
                 streamInfo.CsaiOnlyThisBreak = false;// Reset sticky CSAI flag for new break
                 streamInfo.AllBackupsAdLaden = false;// Fork: a search still in flight from the previous break must not carry this over
+                streamInfo.CleanBreak = true;
+                streamInfo.LowQualityShown = false;
+                streamInfo.AdNotYet = true;
                 if (LiveRecordingBackup) {
                     findLiveRecording(streamInfo, realFetch);// not awaited: looked up while the backups are searched
                 }
@@ -2520,7 +3061,7 @@
                         if (!line.includes(',live') && !streamInfo.RequestedAds.has(lines[i + 1])) {
                             // Only request one .ts file per .m3u8 request to avoid making too many requests
                             streamInfo.RequestedAds.add(lines[i + 1]);
-                            fetch(lines[i + 1]).then((response) => response.blob()).catch(() => {});
+                            fetch(lines[i + 1], { cbOwnRequest: true }).then((response) => response.blob()).catch(() => {});
                             break;
                         }
                     }
@@ -2537,6 +3078,19 @@
             // AV1 straight into the strip path. Ported from testing v674.
             const currentCodecFamily = videoCodecFamily(currentResolution.Codecs);
             const isEnhanced = currentCodecFamily === 'hevc' || currentCodecFamily === 'av1';
+            const qualitySearch = streamInfo.ActiveLiveRecording ? null : searchFullQuality(streamInfo, currentResolution, realFetch);
+            let fullQuality = qualitySearch && await qualitySearch.within(FullQualityWaitMs);
+            if (!qualitySearch || streamInfo.LastServedBackupM3U8 || !readPieces(textStr).pop()?.isLive) {
+                streamInfo.AdNotYet = false;
+            }
+            if (streamInfo.AdNotYet && !fullQuality && (!qualitySearch.over || (!isEnhanced && recordingIsReady(streamInfo)))) {
+                if (qualitySearch.over) {
+                    expectRecording(streamInfo, url, textStr, realFetch).catch(() => {});
+                }
+                streamInfo.GivenLiveAt = Date.now();
+                return withRecordingTail(streamInfo, alignReturnFromBackup(withoutComingAd(textStr), streamInfo));
+            }
+            streamInfo.RecordingTail = null;
             // Post-ad reload-loop guard: at end of break, IsUsingModifiedM3U8 is reset to false.
             // If post-ad continuation markers arrive within ~8s, the next ad-detect fires the
             // HEVC reload AGAIN because the !IsUsingModifiedM3U8 condition is satisfied — causing
@@ -2545,7 +3099,8 @@
             // path will handle this break instead.
             const postAdReentryGuardMs = 8000;
             const recentlyReloaded = streamInfo.LastPlayerReload && (Date.now() - streamInfo.LastPlayerReload) < postAdReentryGuardMs;
-            if (((isEnhanced && !SkipPlayerReloadOnHevc) || AlwaysReloadPlayerOnAd) && streamInfo.ModifiedM3U8 && !streamInfo.IsUsingModifiedM3U8 && !recentlyReloaded) {
+            if (((isEnhanced && !SkipPlayerReloadOnHevc) || AlwaysReloadPlayerOnAd) && streamInfo.ModifiedM3U8 && !streamInfo.IsUsingModifiedM3U8 && !recentlyReloaded && !fullQuality) {
+                streamInfo.CleanBreak = false;
                 streamInfo.IsUsingModifiedM3U8 = true;
                 streamInfo.LastPlayerReload = Date.now();
                 streamInfo.CodecSwapAt = Date.now();
@@ -2563,6 +3118,15 @@
                 if (recordingM3u8) {
                     return recordingM3u8;
                 }
+            }
+            if (qualitySearch && qualitySearch.over && RecordingBeforeLowQuality && LiveRecordingBackup && !isEnhanced && !streamInfo.LowQualityShown && streamInfo.IsShowingAd) {
+                const recordingM3u8 = await playLiveRecording(streamInfo, url, textStr, realFetch);
+                if (recordingM3u8) {
+                    return recordingM3u8;
+                }
+            }
+            if (!fullQuality && streamInfo.PlayingCopy) {
+                streamInfo.ActiveBackupWasClean = false;// vaft не должен открывать эту копию сам
             }
             // Sticky CSAI fast path: if a prior poll in THIS break already confirmed the break
             // is CSAI-only (all segments live on poll 1), stay on the fast path for the rest
@@ -2658,13 +3222,13 @@
             }
             // Fork (68.21.4): wait for this stream's running backup search (see beginBackupSearch)
             const backupSearchWaitStart = Date.now();
-            const backupSearch = await beginBackupSearch(streamInfo, BackupSearchMaxWaitMs);
+            const backupSearch = fullQuality ? null : await beginBackupSearch(streamInfo, BackupSearchMaxWaitMs);
             const backupSearchWaitMs = Date.now() - backupSearchWaitStart;
-            let backupM3u8 = null;
+            let backupM3u8 = fullQuality ? fullQuality.m3u8 : null;
             try {
                 const backupSearchStart = Date.now();
                 let backupColdTokenFetches = 0;// diag: cold-cache token round-trips this backup search (0 = warm — encodings cache hit)
-                let backupPlayerType = null;
+                let backupPlayerType = fullQuality ? fullQuality.copy.type : null;
                 let fallbackM3u8 = null;
                 let startIndex = 0;
                 let isDoingMinimalRequests = false;
@@ -3103,6 +3667,15 @@
                         }
                     }
                 }
+                if (!fullQuality && qualitySearch && (fullQuality = await qualitySearch.within(FullQualityMoreMs))) {
+                    backupPlayerType = fullQuality.copy.type;
+                    backupM3u8 = fullQuality.m3u8;
+                }
+                const playingCopy = fullQuality ? fullQuality.copy : null;
+                if (streamInfo.PlayingCopy !== playingCopy) {
+                    streamInfo.PlayingCopy = playingCopy;
+                    streamInfo.BackupSequenceOffset = null;// у другой копии свои номера кусочков
+                }
                 // Picture-by-picture was the last type and did not give a clean playlist: commit the last other ad-laden
                 // type instead, as the loop would have done without picture-by-picture.
                 // Fork: every probed type carried ads. Keep the active backup type when it was probed (switching between
@@ -3142,7 +3715,7 @@
                 // causing buffer reconciliation failures and a forced reload. Check IsShowingAd
                 // here to discard stale results.
                 if (backupM3u8 && streamInfo.IsShowingAd) {
-                    const backupSignedOut = useSignedOutBackupToken(streamInfo);
+                    const backupSignedOut = fullQuality ? fullQuality.copy.signedOut : useSignedOutBackupToken(streamInfo);
                     // Fork (68.21.0): the same type with the other kind of token is another session, numbered on its own
                     const backupChanged = streamInfo.ActiveBackupPlayerType != backupPlayerType || streamInfo.ActiveBackupSignedOut !== backupSignedOut;
                     if (backupChanged) {
@@ -3188,6 +3761,9 @@
                                 const backupInfo = alignment.backupInfo;
                                 const reference = alignment.reference === 'served' ? 'previous ' + streamInfo.LastServedBackupType + ' backup up to ' + referenceInfo.last : 'native ' + referenceInfo.first + '..' + referenceInfo.last;
                                 streamInfo.BackupSequenceOffset = offset;
+                                if (!alignment.exact && (streamInfo.LastCleanNativeM3U8 || streamInfo.LastServedBackupM3U8)) {
+                                    streamInfo.CleanBreak = false;
+                                }
                                 if (offset !== 0) {
                                     const below = Math.max(-(backupInfo.first + offset), 0);// segments that would be numbered below 0 are dropped by shiftMediaSequence
                                     console.log('[AD DEBUG] Aligning backup media sequence by ' + (offset > 0 ? '+' : '') + offset + ' (backup ' + backupInfo.first + '..' + backupInfo.last + ' → ' + Math.max(backupInfo.first + offset, 0) + '..' + Math.max(backupInfo.last + offset, 0) + ', ' + reference + ')' + (below > 0 ? ' — dropping the ' + below + ' oldest backup segments so no sequence number is below 0' : ''));
@@ -3202,6 +3778,10 @@
                     }
                     textStr = backupM3u8;
                     servedBackupType = backupPlayerType;
+                    servedLowQuality = !fullQuality && !sameQualityUrl(streamInfo.BackupEncodingsM3U8Cache[backupPlayerType], currentResolution);
+                    if (servedLowQuality) {
+                        streamInfo.LowQualityShown = true;
+                    }
                     streamInfo.ActiveBackupWasClean = !backupPlaylistHasAds(backupM3u8);
                     streamInfo.LastCommittedBackupPlayerType = backupPlayerType;
                     if (streamInfo.ActiveBackupWasClean && backupPlayerType !== 'site-PS4') {
@@ -3282,7 +3862,7 @@
                 }
             }
             // TODO: Improve hevc stripping. It should always strip when there is a codec mismatch (both ways)
-            const stripEnhanced = isEnhanced && streamInfo.ModifiedM3U8;
+            const stripEnhanced = isEnhanced && streamInfo.ModifiedM3U8 && !fullQuality;
             if (IsAdStrippingEnabled || stripEnhanced) {
                 textStr = stripAdSegments(textStr, stripEnhanced, streamInfo);
             } else if (!backupM3u8) {
@@ -3331,6 +3911,9 @@
                 postMessage({ key: 'ReloadPlayer', kind: 'early' });
             }
         } else if (streamInfo.IsShowingAd) {
+            if (!streamInfo.ActiveLiveRecording) {
+                textStr = alignReturnFromBackup(textStr, streamInfo);
+            }
             // Mark first candidate-end timestamp on the first clean poll seen this break,
             // so the slow-path max-wait gate below can fire even if subsequent polls bounce
             // back to ad-marked. The bounce-tolerant haveAdTags reset keeps this alive
@@ -3360,7 +3943,7 @@
             // about 20s longer. There, one poll is enough when Twitch marks the stream live after the last ad (at least 4 live
             // segments, 8s), otherwise two clean polls at least 4s apart, the time three polls take on the main stream.
             const recordingEndReady = !!streamInfo.ActiveLiveRecording && (streamInfo.LiveMarkerCleanPolls > 0 || (streamInfo.CleanPlaylistCount >= 2 && elapsedSinceCandidate >= 4000));
-            if (streamInfo.CleanPlaylistCount >= 3 || !hasLiveSegments || slowPathReady || recordingEndReady) {
+            if (!recordingFallsShort(streamInfo, textStr) && (streamInfo.CleanPlaylistCount >= 3 || !hasLiveSegments || slowPathReady || recordingEndReady)) {
                 if (slowPathReady && streamInfo.CleanPlaylistCount < 3) {
                     console.log('[AD DEBUG] Slow-path ad-end escalation — ' + (streamInfo.AdEndBounceCount || 0) + ' marker bounces, ' + (elapsedSinceCandidate / 1000).toFixed(1) + 's since first clean poll');
                 }
@@ -3395,6 +3978,14 @@
                     // ad attrs) and trigger the warning on partially-stale state.
                     streamInfo.ConsecutiveZeroStripBreaks = 0;
                 }
+                if (streamInfo.TotalAllStrippedPolls > 0) {
+                    streamInfo.CleanBreak = false;
+                }
+                streamInfo.KeepQualityAtReload = !streamInfo.CleanBreak;
+                if (!streamInfo.CleanBreak) {
+                    keepWatchedQuality(streamInfo, QualityHoldMs);
+                }
+                forgetCopies(streamInfo);
                 streamInfo.IsShowingAd = false;
                 streamInfo.IsStrippingAdSegments = false;
                 streamInfo.NumStrippedAdSegments = 0;
@@ -3459,13 +4050,18 @@
                 streamInfo.LoggedFastAutoplayReprobeThisBreak = false;
                 streamInfo.LoggedLowQualityFirstThisBreak = false;
                 streamInfo.BackupSequenceOffset = null;
-                if (streamInfo.ActiveLiveRecording) {
+                const joined = streamInfo.ActiveLiveRecording && joinLive(streamInfo, textStr);
+                if (joined) {
+                    textStr = joined;
+                } else if (streamInfo.ActiveLiveRecording) {
                     // Fork (68.24.0): the player is behind live on the recording; only a new player gets it back to live
                     textStr = leaveLiveRecording(streamInfo, textStr);
                     streamInfo.IsUsingModifiedM3U8 = false;
                     streamInfo.LastPlayerReload = Date.now();
                     streamInfo.ReloadTimestamps.push(Date.now());
                     postMessage({ key: 'ReloadPlayer', kind: 'recording-end', endOfBreak: true });
+                } else if (streamInfo.CleanBreak) {
+                    console.log('[AD DEBUG] No holes and no repeats in the picture during this break — the player goes on without a reload');
                 // CSAI-only ad break: no segments were stripped — skip reload entirely.
                 } else if (!hadStrippedSegments) {
                     console.log('[AD DEBUG] CSAI-only ad break (stripped 0) — clearing backup without player action');
@@ -3554,7 +4150,8 @@
             isStrippingAdSegments: streamInfo.IsStrippingAdSegments,
             numStrippedAdSegments: streamInfo.NumStrippedAdSegments,
             activeBackupPlayerType: streamInfo.ActiveBackupPlayerType,
-            allBackupsAdLaden: streamInfo.IsShowingAd && streamInfo.AllBackupsAdLaden === true
+            allBackupsAdLaden: streamInfo.IsShowingAd && streamInfo.AllBackupsAdLaden === true,
+            lowQuality: servedLowQuality
         });
         if (servedBackupType) {
             streamInfo.LastServedBackupM3U8 = textStr;
@@ -3562,7 +4159,10 @@
             streamInfo.LastServedBackupAt = Date.now();
             return textStr;
         }
-        return alignReturnFromBackup(textStr, streamInfo);
+        if (!streamInfo.IsShowingAd) {
+            streamInfo.GivenLiveAt = Date.now();
+        }
+        return withRecordingTail(streamInfo, alignReturnFromBackup(textStr, streamInfo));
     }
     function parseAttributes(str) {
         if (!str) return {};
@@ -4729,7 +5329,7 @@
     function adblockBannerText(data) {
         if (data.liveRecording) return 'Идёт реклама Twitch, поэтому показываем запись этого эфира. Она немного отстаёт.';
         if (isWaitingForStream(data)) return 'Идёт реклама Twitch. Ждём эфир без неё, картинка скоро вернётся.';
-        return 'Реклама Twitch вырезана. Пока она идёт, качество может быть ниже.';
+        return 'Реклама Twitch вырезана.' + (data.lowQuality ? ' Пока она идёт, качество ниже обычного.' : '');
     }
     function isWaitingForStream(data) {
         const video = getPlayerVideoElement();
@@ -5745,6 +6345,7 @@
         }, true);
     }
     trackUserMuteIntent();
+    for (const event of ['timeupdate', 'waiting', 'pause']) document.addEventListener(event, keepRecordingMoving, true);
     hookWindowWorker();
     hookFetch();
     // Hook XHR to detect CSAI ad requests that bypass fetch

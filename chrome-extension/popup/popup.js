@@ -1,4 +1,4 @@
-const DEFAULTS = { ads: true, youtube: true, twitch: true, telegram: true, cookies: true, paused: [] };
+const DEFAULTS = { ads: true, youtube: true, twitch: true, twitchQuality: true, telegram: true, cookies: true, paused: [] };
 const $ = (id) => document.getElementById(id);
 
 async function init() {
