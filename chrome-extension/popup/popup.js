@@ -1,4 +1,4 @@
-const DEFAULTS = { ads: true, youtube: true, telegram: true, cookies: true, paused: [] };
+const DEFAULTS = { ads: true, youtube: true, twitch: true, telegram: true, cookies: true, paused: [] };
 const $ = (id) => document.getElementById(id);
 
 async function init() {
@@ -25,7 +25,7 @@ async function init() {
   });
 
   const { stats = {} } = await chrome.storage.local.get('stats');
-  for (const kind of ['youtube', 'telegram', 'cookies']) $('n-' + kind).textContent = (stats[kind] || 0).toLocaleString('ru-RU');
+  for (const kind of ['youtube', 'twitch', 'telegram', 'cookies']) $('n-' + kind).textContent = (stats[kind] || 0).toLocaleString('ru-RU');
   $('n-ads').textContent = (tab && /^\d+$/.test(await chrome.action.getBadgeText({ tabId: tab.id }))) ? await chrome.action.getBadgeText({ tabId: tab.id }) : '0';
 
   // Страницу, открытую до установки, расширение ещё не видит.

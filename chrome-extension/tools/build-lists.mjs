@@ -366,10 +366,12 @@ ${about.map((a) => `- **${a.title}** ${a.version}, обновлён ${a.updated}
 | Правила | \`@adguard/dnr-rulesets\` ${version('dnr-rulesets')} | https://github.com/AdguardTeam/AdguardFilters, https://easylist.to |
 | \`scripts/\`, \`stubs/\` | \`@adguard/scriptlets\` ${version('scriptlets')} | https://github.com/AdguardTeam/Scriptlets |
 | \`extended-css.js\` | \`@adguard/extended-css\` ${version('extended-css')} | https://github.com/AdguardTeam/ExtendedCss |
+| \`scripts/twitch.js\` | нет, берётся из GitHub | https://github.com/Helli24/TwitchAdSolutions, лицензия MIT; версия записана в начале файла |
 
 Лицензия: GPL-3.0, текст в файле \`../LICENSE\`.
 `);
 rmSync(tmp, { recursive: true, force: true });
+await import('./build-twitch.mjs');
 
 const size = (p) => ({ names: p.names.length, selectors: p.selectors.length, rules: p.rules.length, extended: p.rules.filter((r) => r[0] === '?').length, css: p.rules.filter((r) => r[0] !== '?' && r.includes('{')).length, sites: Object.keys(p.hosts).length, where: p.where.length });
 console.log(about);

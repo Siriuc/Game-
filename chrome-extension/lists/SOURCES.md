@@ -11,5 +11,6 @@
 | Правила | `@adguard/dnr-rulesets` 7.0.20261228003845 | https://github.com/AdguardTeam/AdguardFilters, https://easylist.to |
 | `scripts/`, `stubs/` | `@adguard/scriptlets` 3.0.2 | https://github.com/AdguardTeam/Scriptlets |
 | `extended-css.js` | `@adguard/extended-css` 2.3.0 | https://github.com/AdguardTeam/ExtendedCss |
+| `scripts/twitch.js` | нет, берётся из GitHub | https://github.com/Helli24/TwitchAdSolutions, лицензия MIT; версия записана в начале файла |
 
 Лицензия: GPL-3.0, текст в файле `../LICENSE`.

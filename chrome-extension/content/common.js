@@ -1,7 +1,7 @@
 // Общее для всех скриптов расширения: настройки и связь с фоновой частью.
-// Настройки: ads, youtube, telegram, cookies — включён ли модуль; paused — сайты, где расширение выключено.
+// Настройки: ads, youtube, twitch, telegram, cookies — включён ли модуль; paused — сайты, где расширение выключено.
 var CB = window.CB && window.CB.whenOn ? window.CB : (window.CB = (() => {
-  const DEFAULTS = { ads: true, youtube: true, telegram: true, cookies: true, paused: [] };
+  const DEFAULTS = { ads: true, youtube: true, twitch: true, telegram: true, cookies: true, paused: [] };
 
   // Выключают расширение для сайта целиком, поэтому во вложенном фрейме смотрим на адрес всей вкладки.
   const above = location.ancestorOrigins;

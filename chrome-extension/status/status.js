@@ -1,6 +1,6 @@
 // Страница «Всё ли работает»: открывается после установки и обновления, а также из окошка расширения.
-const DEFAULTS = { ads: true, youtube: true, telegram: true, cookies: true, paused: [] };
-const BLOCKERS = /adblock|ad block|ublock|adguard|ghostery|блокиров/i;
+const DEFAULTS = { ads: true, youtube: true, twitch: true, telegram: true, cookies: true, paused: [] };
+const BLOCKERS = /adblock|ad block|ublock|adguard|ghostery|блокиров|\bttv\b/i;
 const $ = (id) => document.getElementById(id);
 
 function show(level, title, note) {
@@ -31,6 +31,9 @@ async function check() {
   results.push(!s.youtube ? show('off', 'Реклама на YouTube: выключено вами')
     : has('youtube') && scripts.some(({ id }) => id === 'youtube') ? show('ok', 'Реклама на YouTube вырезается')
       : show('bad', 'Модуль YouTube не подключился', 'Нажмите круглую стрелку на карточке расширения на странице chrome://extensions.'));
+  results.push(!s.twitch ? show('off', 'Реклама на Twitch: выключено вами')
+    : scripts.some(({ id }) => id === 'twitch') ? show('ok', 'Реклама на Twitch вырезается', 'Пока идёт рекламная пауза, качество видео может быть ниже')
+      : show('bad', 'Модуль Twitch не подключился', 'Нажмите круглую стрелку на карточке расширения на странице chrome://extensions.'));
   results.push(s.telegram ? show('ok', 'Реклама в Telegram Web прячется') : show('off', 'Реклама в Telegram Web: выключено вами'));
   results.push(!s.cookies ? show('off', 'Отказ от cookie: выключено вами')
     : has('cookies') ? show('ok', 'От cookie расширение отказывается само') : show('bad', 'Список окон про cookie не загрузился'));
@@ -38,7 +41,7 @@ async function check() {
   const others = extensions.filter((e) => e.enabled && e.id !== chrome.runtime.id && BLOCKERS.test(e.name));
   if (others.length) {
     show('warn', `Включён ещё один блокировщик: ${others.map((e) => e.name).join(', ')}`,
-      'Два блокировщика мешают друг другу, особенно на YouTube. Оставьте один, любой.');
+      'Два блокировщика мешают друг другу, особенно на YouTube и Twitch. Оставьте один, любой.');
   }
   if (s.paused.length) show('off', `Выключено на сайтах: ${s.paused.join(', ')}`);
 

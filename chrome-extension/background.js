@@ -1,9 +1,16 @@
 // Фоновая часть: применяет настройки и подключает к каждой странице то, что ей нужно из списков.
 import { hidingFor, hidingForNames, cookieNoticesFor, cookieNoticesForNames, isAdPopup, scriptsFor } from './background/lists.js';
 
-const DEFAULTS = { ads: true, youtube: true, telegram: true, cookies: true, paused: [] };
+const DEFAULTS = { ads: true, youtube: true, twitch: true, telegram: true, cookies: true, paused: [] };
 const RULESETS = { ads: ['ads', 'ads-ru', 'trackers'], youtube: ['youtube'], cookies: ['cookies'] };
-const YOUTUBE_SITES = ['youtube.com', 'youtube-nocookie.com', 'youtubekids.com'];
+// Сайты со своим выключателем и своими скриптами против видеорекламы.
+const VIDEO = {
+  youtube: {
+    sites: ['youtube.com', 'youtube-nocookie.com', 'youtubekids.com'],
+    js: ['lists/scripts/youtube.js', 'content/youtube-main.js'], matchOriginAsFallback: true
+  },
+  twitch: { sites: ['twitch.tv'], js: ['lists/scripts/twitch.js'] }
+};
 const TELEGRAM = 'web.telegram.org';
 const ABOVE_ALL_LISTS = 9_000_000; // приоритет правил в самих списках доходит до 1 100 201
 
@@ -25,7 +32,7 @@ async function applyNetwork(s) {
   await chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds: on, disableRulesetIds: off });
 
   // Сайты, на которых расширение выключено: пропускаем там все запросы.
-  const skip = [...s.paused, ...(s.youtube ? [] : YOUTUBE_SITES)];
+  const skip = [...s.paused, ...Object.keys(VIDEO).flatMap((module) => (s[module] ? [] : VIDEO[module].sites))];
   const addRules = skip.length ? [{
     id: 1, priority: ABOVE_ALL_LISTS, action: { type: 'allowAllRequests' },
     condition: { requestDomains: skip, resourceTypes: ['main_frame', 'sub_frame'] }
@@ -33,19 +40,18 @@ async function applyNetwork(s) {
   await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1], addRules });
 }
 
-// Скрипты для YouTube подключаем заранее: они должны сработать раньше кода самой страницы.
-async function applyYouTube(s) {
-  const id = 'youtube';
+// Скрипты для YouTube и Twitch подключаем заранее: они должны сработать раньше кода самой страницы.
+async function applyVideo(id, s) {
+  const { sites, js, matchOriginAsFallback = false } = VIDEO[id];
   const [current] = await chrome.scripting.getRegisteredContentScripts({ ids: [id] });
-  const matches = s.youtube ? YOUTUBE_SITES.filter((site) => !s.paused.includes(site)).map((site) => `*://*.${site}/*`) : [];
+  const matches = s[id] ? sites.filter((site) => !s.paused.includes(site)).map((site) => `*://*.${site}/*`) : [];
   if (!matches.length) {
     if (current) await chrome.scripting.unregisterContentScripts({ ids: [id] });
     return;
   }
   const script = {
-    id, matches, js: ['lists/scripts/youtube.js', 'content/youtube-main.js'],
-    excludeMatches: s.paused.filter((p) => YOUTUBE_SITES.some((site) => p !== site && within(p, site))).map((p) => `*://${p}/*`),
-    world: 'MAIN', runAt: 'document_start', allFrames: true, matchOriginAsFallback: true
+    id, matches, js, matchOriginAsFallback, world: 'MAIN', runAt: 'document_start', allFrames: true,
+    excludeMatches: s.paused.filter((p) => sites.some((site) => p !== site && within(p, site))).map((p) => `*://${p}/*`)
   };
   if (current) await chrome.scripting.updateContentScripts([script]);
   else await chrome.scripting.registerContentScripts([script]);
@@ -55,7 +61,7 @@ async function apply() {
   settings = null;
   const s = await getSettings();
   // Части независимы: сбой в одной не должен отключить остальные.
-  const done = await Promise.allSettled([applyNetwork(s), applyYouTube(s), s.ads ? null : forgetSiteScripts()]);
+  const done = await Promise.allSettled([applyNetwork(s), ...Object.keys(VIDEO).map((id) => applyVideo(id, s)), s.ads ? null : forgetSiteScripts()]);
   for (const { reason } of done) if (reason) console.error('Чистый браузер: не удалось применить настройки', reason);
 }
 
@@ -78,11 +84,12 @@ async function modulesFor(address, tabId, isTopFrame) {
   const s = await getSettings();
   const top = isTopFrame ? address : (await chrome.tabs.get(tabId)).url;
   const paused = isWeb(top) && s.paused.some((p) => within(hostOf(top), p));
-  // У YouTube и Telegram свои выключатели, для остальных сайтов — «Реклама на сайтах».
+  // У YouTube, Twitch и Telegram свои выключатели, для остальных сайтов — «Реклама на сайтах».
   const host = hostOf(address);
-  const module = YOUTUBE_SITES.some((site) => within(host, site)) ? 'youtube' : host === TELEGRAM ? 'telegram' : 'ads';
+  const video = Object.keys(VIDEO).find((id) => VIDEO[id].sites.some((site) => within(host, site)));
+  const module = video || (host === TELEGRAM ? 'telegram' : 'ads');
   const ads = !paused && s[module];
-  return { ads, telegram: ads && module === 'telegram', siteScripts: ads && module === 'ads', cookies: !paused && s.cookies };
+  return { ads, telegram: ads && module === 'telegram', siteScripts: ads && ['ads', 'twitch'].includes(module), cookies: !paused && s.cookies };
 }
 
 // Скрипты против рекламы нужны не всем сайтам. Нужные подключаем, как только начался переход,
