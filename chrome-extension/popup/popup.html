@@ -7,19 +7,22 @@
 <body>
   <header>
     <img src="../icons/48.png" alt="">
-    <div><h1>Чистый браузер</h1><p id="site"></p></div>
+    <div><h1>Чистый браузер <small id="version"></small></h1><p id="site"></p></div>
   </header>
 
+  <p id="state" hidden></p>
+
   <section class="toggles">
-    <label><span><b>Реклама на сайтах</b><small>убрано: <i id="n-ads">0</i></small></span><input type="checkbox" data-key="ads"></label>
-    <label><span><b>Реклама на YouTube</b><small>пропущено: <i id="n-youtube">0</i></small></span><input type="checkbox" data-key="youtube"></label>
+    <label><span><b>Реклама на сайтах</b><small>на этой странице остановлено: <i id="n-ads">0</i></small></span><input type="checkbox" data-key="ads"></label>
+    <label><span><b>Реклама на YouTube</b><small>видео без рекламы: <i id="n-youtube">0</i></small></span><input type="checkbox" data-key="youtube"></label>
     <label><span><b>Реклама в Telegram Web</b><small>скрыто: <i id="n-telegram">0</i></small></span><input type="checkbox" data-key="telegram"></label>
-    <label><span><b>Отказ от cookie</b><small>отказов: <i id="n-cookies">0</i></small></span><input type="checkbox" data-key="cookies"></label>
+    <label><span><b>Отказ от cookie</b><small>окон закрыто: <i id="n-cookies">0</i></small></span><input type="checkbox" data-key="cookies"></label>
   </section>
 
+  <button id="reload" hidden>Обновить страницу</button>
   <button id="pause" class="secondary">Выключить на этом сайте</button>
-  <button id="diag">Почему тормозит Chrome? — проверить</button>
-  <p class="hint">После изменения настроек обновите страницу.</p>
+  <button id="check" class="secondary">Всё ли работает? — проверить</button>
+  <button id="diag" class="secondary">Почему тормозит Chrome? — проверить</button>
   <script src="popup.js"></script>
 </body>
 </html>

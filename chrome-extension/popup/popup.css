@@ -3,6 +3,8 @@ body { width: 300px; margin: 0; padding: 14px; font: 13px/1.35 system-ui, sans-s
 header { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
 header img { width: 36px; height: 36px; }
 h1 { font-size: 15px; margin: 0; }
+h1 small { font-weight: 400; opacity: .5; }
+#state { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: #f9ab0033; }
 header p { margin: 2px 0 0; opacity: .65; word-break: break-all; }
 .toggles label { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; }
 .toggles small { display: block; opacity: .6; }
@@ -13,4 +15,5 @@ input[type=checkbox]:checked { background: var(--accent); }
 input[type=checkbox]:checked::after { left: 18px; }
 button { display: block; width: 100%; margin-top: 8px; padding: 9px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 button.secondary { background: #8882; color: inherit; }
-.hint { margin: 8px 0 0; opacity: .55; font-size: 11px; text-align: center; }
+button:disabled { opacity: .4; cursor: default; }
+[hidden] { display: none; }

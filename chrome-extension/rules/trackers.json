@@ -1,0 +1,3 @@
+[
+  {"id": 1, "priority": 1, "action": {"type": "block"}, "condition": {"domainType": "thirdParty", "requestDomains": ["clarity.ms", "google-analytics.com", "hotjar.com", "mc.yandex.com", "mc.yandex.ru", "mouseflow.com", "quantserve.com", "scorecardresearch.com", "tns-counter.ru", "top-fwz1.mail.ru"]}}
+]

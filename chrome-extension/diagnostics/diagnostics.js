@@ -78,9 +78,9 @@ async function scan() {
   // ---- Расширения ----
   const blockers = enabled.filter((e) => AD_BLOCKERS.test(e.name));
   blockers.forEach((e) => fixes.push({
-    id: 'ext-' + e.id, checked: true, level: 'warn',
+    id: 'ext-' + e.id, checked: false, level: 'warn',
     title: `Выключить «${e.name}»`,
-    text: 'Это тоже блокировщик рекламы. Два блокировщика одновременно делают одну работу дважды и замедляют каждую страницу. «Чистый браузер» его заменяет.',
+    text: 'Это тоже блокировщик рекламы. Два блокировщика сразу замедляют страницы и мешают друг другу, особенно на YouTube. Оставьте один: этот или «Чистый браузер».',
     run: async () => { await chrome.management.setEnabled(e.id, false); return `Выключено: ${e.name}`; }
   }));
 

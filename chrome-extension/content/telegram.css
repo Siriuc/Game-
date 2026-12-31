@@ -1,11 +1,11 @@
-/* Telegram Web (версии /k/ и /a/): спонсорские сообщения в каналах. */
-html[data-cb-telegram] .bubble.is-sponsored,
-html[data-cb-telegram] .bubbles .is-sponsored,
-html[data-cb-telegram] .sponsored-message,
-html[data-cb-telegram] .SponsoredMessage,
-html[data-cb-telegram] [class*="SponsoredMessage"],
-html[data-cb-telegram] .Message.sponsored,
-html[data-cb-telegram] .chatlist-chat.is-sponsored,
-html[data-cb-telegram] .sponsored-peer {
+/* Telegram Web, версия K: реклама в каналах, полоса в чатах с ботами, результаты поиска, лента новостей. */
+.bubble.is-sponsored,
+.pinned-sponsored,
+[data-sponsored="true"],
+article:has(.sponsored-peer-chip),
+/* Версия A: каналы, результаты поиска, лента новостей. */
+.SponsoredMessage,
+.search-result:has(.search-sponsored-badge),
+[data-feed-ad-id] {
   display: none !important;
 }

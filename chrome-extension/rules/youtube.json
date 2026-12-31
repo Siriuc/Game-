@@ -1,0 +1,13 @@
+[
+  {"id": 1, "priority": 1, "action": {"type": "block"}, "condition": {"urlFilter": "||youtube.com/pagead/"}},
+  {"id": 2, "priority": 1, "action": {"type": "block"}, "condition": {"urlFilter": "||youtube.com/youtubei/v1/player/ad_break"}},
+  {"id": 3, "priority": 1, "action": {"type": "block"}, "condition": {"urlFilter": "||googlesyndication.com^", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}},
+  {"id": 4, "priority": 1, "action": {"type": "block"}, "condition": {"urlFilter": "||doubleclick.net^", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}},
+  {"id": 5, "priority": 1, "action": {"type": "block"}, "condition": {"urlFilter": "||googleadservices.com^", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}},
+  {"id": 6, "priority": 1, "action": {"type": "block"}, "condition": {"urlFilter": "||googlevideo.com/initplayback?source=youtube&*&c=TVHTML5&oad=", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"], "resourceTypes": ["xmlhttprequest"]}},
+  {"id": 7, "priority": 2000000, "action": {"type": "allow"}, "condition": {"urlFilter": "||static.doubleclick.net/instream/ad_status.js", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}},
+  {"id": 8, "priority": 2000000, "action": {"type": "allow"}, "condition": {"urlFilter": "||pubads.g.doubleclick.net/gampad/ads?ad_rule=0&d_imp=1&gdfp_req=1&iu=%2F6762%2Fmkt.ythome_1x1", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}},
+  {"id": 9, "priority": 2000000, "action": {"type": "allow"}, "condition": {"urlFilter": "||pubads.g.doubleclick.net/gampad/ads?ad_rule=0&d_imp=1&gdfp_req=1&impl=ifr", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}},
+  {"id": 10, "priority": 2000000, "action": {"type": "allow"}, "condition": {"urlFilter": "||ytimg.com^*_banner", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}},
+  {"id": 11, "priority": 2000000, "action": {"type": "allow"}, "condition": {"urlFilter": "||ad.doubleclick.net/*/adi/com.ytbc/", "initiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}}
+]

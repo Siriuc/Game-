@@ -1,37 +1,26 @@
-// Общие настройки для всех скриптов расширения.
-// Настройки: { ads, youtube, telegram, cookies } — true/false; paused — список сайтов-исключений.
-var CB = window.CB || (window.CB = (function () {
+// Общее для всех скриптов расширения: настройки и связь с фоновой частью.
+// Настройки: ads, youtube, telegram, cookies — включён ли модуль; paused — сайты, где расширение выключено.
+var CB = window.CB && window.CB.whenOn ? window.CB : (window.CB = (() => {
   const DEFAULTS = { ads: true, youtube: true, telegram: true, cookies: true, paused: [] };
-  const host = location.hostname.replace(/^www\./, '');
-  let cache = null;
-  const ready = new Promise((resolve) => {
-    try {
-      chrome.storage.sync.get(DEFAULTS, (s) => { cache = s || DEFAULTS; resolve(cache); });
-    } catch (e) { cache = DEFAULTS; resolve(cache); }
+
+  // Выключают расширение для сайта целиком, поэтому во вложенном фрейме смотрим на адрес всей вкладки.
+  const above = location.ancestorOrigins;
+  let host = '';
+  try { host = new URL(above && above.length ? above[above.length - 1] : location.href).hostname; } catch (e) { /* служебная страница */ }
+
+  const settings = new Promise((resolve) => {
+    try { chrome.storage.sync.get(DEFAULTS, (s) => resolve(s || DEFAULTS)); } catch (e) { resolve(DEFAULTS); }
   });
-  function isPaused(s) {
-    return (s.paused || []).some((p) => host === p || host.endsWith('.' + p));
-  }
+  const isOn = (module) => settings.then((s) => s[module] && !s.paused.some((p) => host === p || host.endsWith('.' + p)));
+
   // Запускает fn, только если модуль включён и сайт не на паузе.
-  function whenOn(module, fn) {
-    ready.then((s) => {
-      if (!s[module] || isPaused(s)) {
-        document.documentElement && document.documentElement.setAttribute('data-cb-off-' + module, '');
-        return;
-      }
-      fn(s);
-    });
+  function whenOn(module, fn) { isOn(module).then((on) => { if (on) fn(); }); }
+
+  // Вопрос фоновой части. Если расширение обновили, а страницу нет, связи уже нет — вернётся null.
+  async function ask(type, data) {
+    try { return await chrome.runtime.sendMessage({ type, ...data }); } catch (e) { return null; }
   }
-  // Сразу ставим атрибут, чтобы CSS-скрытие работало, пока модуль не выключен.
-  function markOn(module) {
-    const set = () => document.documentElement.setAttribute('data-cb-' + module, '');
-    if (document.documentElement) set(); else document.addEventListener('readystatechange', set, { once: true });
-    ready.then((s) => {
-      if (!s[module] || isPaused(s)) document.documentElement.removeAttribute('data-cb-' + module);
-    });
-  }
-  function count(kind, n) {
-    try { chrome.runtime.sendMessage({ type: 'count', kind, n: n || 1 }); } catch (e) {}
-  }
-  return { whenOn, markOn, count, host };
+  const count = (kind) => { ask('count', { kind }); };
+
+  return { whenOn, ask, count, notices: new Set() };
 })());
